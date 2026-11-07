@@ -186,8 +186,8 @@ void MainWindow::on_install_appimage_clicked() {
             if (file) {
                 std::string path = file->get_path();
                 if (!path.empty()) {
-                    switch_tab("installed");
-                    m_installed_page.start_local_installation(path, "appimage");
+                    std::string app_name = file->get_basename();
+                    prompt_install_scope(path, "appimage", app_name, "");
                 }
             }
         } catch (...) {}
@@ -236,8 +236,7 @@ void MainWindow::on_install_archive_clicked() {
                 } else {
                     // 0 ou 1 icône trouvée : sélection directe
                     std::string icon_path = icons.empty() ? "" : icons[0].local_path;
-                    switch_tab("installed");
-                    m_installed_page.start_local_installation(archive_path, "archive", icon_path);
+                    prompt_install_scope(archive_path, "archive", archive_name, icon_path);
                 }
             }
         } catch (...) {}
@@ -299,11 +298,10 @@ void MainWindow::show_archive_icon_dialog(const std::string& archive_path,
         btn->set_child(*box);
 
         std::string chosen_icon = icon_item.local_path;
-        btn->signal_clicked().connect([this, dialog, archive_path, chosen_icon]() {
+        btn->signal_clicked().connect([this, dialog, archive_path, archive_name, chosen_icon]() {
             dialog->close();
             delete dialog;
-            switch_tab("installed");
-            m_installed_page.start_local_installation(archive_path, "archive", chosen_icon);
+            prompt_install_scope(archive_path, "archive", archive_name, chosen_icon);
         });
 
         grid->attach(*btn, idx % 3, idx / 3);
@@ -316,16 +314,45 @@ void MainWindow::show_archive_icon_dialog(const std::string& archive_path,
     auto btn_cancel = Gtk::make_managed<Gtk::Button>("Utiliser l'icône par défaut");
     btn_cancel->add_css_class("pill");
     btn_cancel->set_halign(Gtk::Align::CENTER);
-    btn_cancel->signal_clicked().connect([this, dialog, archive_path]() {
+    btn_cancel->signal_clicked().connect([this, dialog, archive_path, archive_name]() {
         dialog->close();
         delete dialog;
-        switch_tab("installed");
-        m_installed_page.start_local_installation(archive_path, "archive", "");
+        prompt_install_scope(archive_path, "archive", archive_name, "");
     });
     root->append(*btn_cancel);
 
     dialog->set_child(*root);
     dialog->present();
+}
+
+void MainWindow::prompt_install_scope(const std::string& file_path, 
+                                     const std::string& type, 
+                                     const std::string& app_name, 
+                                     const std::string& icon_path) {
+    if (!core::AbpmService::is_current_user_admin()) {
+        switch_tab("installed");
+        m_installed_page.start_local_installation(file_path, type, icon_path, false);
+        return;
+    }
+
+    auto dialog = Gtk::AlertDialog::create("Type d'installation pour " + app_name);
+    dialog->set_detail("Vous disposez des privilèges administrateur.\nSouhaitez-vous installer cette application uniquement pour votre compte ou pour l'ensemble du système ?");
+    dialog->set_buttons({"Pour moi uniquement", "Pour tout le système", "Annuler"});
+    dialog->set_default_button(0);
+    dialog->set_cancel_button(2);
+
+    dialog->choose(*this, [this, file_path, type, icon_path, dialog](const Glib::RefPtr<Gio::AsyncResult>& res) {
+        try {
+            int btn = dialog->choose_finish(res);
+            if (btn == 0) {
+                switch_tab("installed");
+                m_installed_page.start_local_installation(file_path, type, icon_path, false);
+            } else if (btn == 1) {
+                switch_tab("installed");
+                m_installed_page.start_local_installation(file_path, type, icon_path, true);
+            }
+        } catch (...) {}
+    });
 }
 
 } // namespace bluehub::ui

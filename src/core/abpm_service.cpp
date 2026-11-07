@@ -7,6 +7,9 @@
 #include <iostream>
 #include <unordered_map>
 #include <mutex>
+#include <unistd.h>
+#include <pwd.h>
+#include <grp.h>
 
 namespace bluehub::core {
 
@@ -775,6 +778,38 @@ std::vector<ArchiveIcon> AbpmService::extract_archive_icons(const std::string& a
     }
 
     return icons;
+}
+
+bool AbpmService::is_current_user_admin() {
+    if (getuid() == 0) return true;
+
+    std::string username;
+    const char* u = std::getenv("USER");
+    if (u && *u) {
+        username = u;
+    } else {
+        struct passwd* pw = getpwuid(getuid());
+        if (pw && pw->pw_name) username = pw->pw_name;
+    }
+
+    if (username.empty()) return false;
+
+    auto check_group = [&username](const char* group_name) -> bool {
+        struct group* gr = getgrnam(group_name);
+        if (!gr) return false;
+
+        struct passwd* pw = getpwnam(username.c_str());
+        if (pw && pw->pw_gid == gr->gr_gid) return true;
+
+        if (gr->gr_mem) {
+            for (char** member = gr->gr_mem; *member != nullptr; ++member) {
+                if (username == *member) return true;
+            }
+        }
+        return false;
+    };
+
+    return check_group("wheel") || check_group("sudo") || check_group("admin");
 }
 
 } // namespace bluehub::core

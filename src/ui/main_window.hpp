@@ -20,6 +20,11 @@ private:
 
     void switch_tab(const std::string& tab_name);
 
+    void prompt_install_scope(const std::string& file_path, 
+                              const std::string& type, 
+                              const std::string& app_name, 
+                              const std::string& icon_path);
+
     void show_archive_icon_dialog(const std::string& archive_path, 
                                   const std::string& archive_name, 
                                   const std::vector<core::ArchiveIcon>& icons);

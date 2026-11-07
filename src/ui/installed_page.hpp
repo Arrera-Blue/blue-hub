@@ -28,7 +28,7 @@ public:
 
     void reload_apps();
     void start_installation(const core::DiscoverApp& app);
-    void start_local_installation(const std::string& file_path, const std::string& type, const std::string& icon_path = "");
+    void start_local_installation(const std::string& file_path, const std::string& type, const std::string& icon_path = "", bool as_system = false);
     void start_uninstallation(const core::InstalledApp& app);
     sigc::signal<void(const core::UpdateItem&)>& signal_update_app() { return m_signal_update_app; }
 

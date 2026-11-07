@@ -258,8 +258,8 @@ Gtk::Box* InstalledPage::create_installed_row(const core::InstalledApp& app) {
         actions_box->append(*icon_btn);
     }
 
-    // Action C : Désinstallation directe (non-système)
-    if (!app.is_system) {
+    // Action C : Désinstallation directe (non-système ou applications installées au niveau système)
+    if (!app.is_system || app.source == "appimage" || app.source == "archive") {
         auto delete_btn = Gtk::make_managed<Gtk::Button>();
         delete_btn->set_icon_name("user-trash-symbolic");
         delete_btn->add_css_class("row-action-btn");
@@ -608,7 +608,7 @@ void InstalledPage::send_uninstall_notification(const std::string& app_name) {
     system(fallback.c_str());
 }
 
-void InstalledPage::start_local_installation(const std::string& file_path, const std::string& type, const std::string& icon_path) {
+void InstalledPage::start_local_installation(const std::string& file_path, const std::string& type, const std::string& icon_path, bool as_system) {
     if (m_is_installing) {
         g_warning("[InstalledPage] Une installation est déjà en cours !");
         return;
@@ -623,8 +623,10 @@ void InstalledPage::start_local_installation(const std::string& file_path, const
     }
 
     // 1. Configuration de la bannière visuelle
-    m_install_title_label.set_text("Installation de " + app_name);
-    m_install_status_label.set_text("Démarrage de l'installation...");
+    std::string title_text = "Installation de " + app_name + (as_system ? " (Système)" : "");
+    std::string status_text = as_system ? "Démarrage de l'installation système..." : "Démarrage de l'installation...";
+    m_install_title_label.set_text(title_text);
+    m_install_status_label.set_text(status_text);
     m_install_pct_label.set_text("0 %");
     m_install_progress_bar.set_fraction(0.0);
 
@@ -642,7 +644,7 @@ void InstalledPage::start_local_installation(const std::string& file_path, const
         std::lock_guard<std::mutex> lock(m_install_mutex);
         m_current_install.app_name = app_name;
         m_current_install.percentage = 0;
-        m_current_install.status_message = "Démarrage de l'installation...";
+        m_current_install.status_message = status_text;
         m_current_install.is_finished = false;
         m_current_install.is_error = false;
         m_current_install.error_message = "";
@@ -653,24 +655,25 @@ void InstalledPage::start_local_installation(const std::string& file_path, const
         m_install_thread.detach();
     }
 
-    m_install_thread = std::thread([this, file_path, type, icon_path]() {
+    m_install_thread = std::thread([this, file_path, type, icon_path, as_system]() {
         std::string cmd;
+        std::string prefix = as_system ? "pkexec " : "";
         if (type == "rpm") {
             cmd = "pkexec abpm install -y --progress --rpm \"" + file_path + "\" 2>&1";
         } else if (type == "appimage") {
             if (!icon_path.empty()) {
-                cmd = "abpm install -y --progress --appimage \"" + file_path + "\" --icon \"" + icon_path + "\" 2>&1";
+                cmd = prefix + "abpm install -y --progress --appimage \"" + file_path + "\" --icon \"" + icon_path + "\" 2>&1";
             } else {
-                cmd = "abpm install -y --progress --appimage \"" + file_path + "\" 2>&1";
+                cmd = prefix + "abpm install -y --progress --appimage \"" + file_path + "\" 2>&1";
             }
         } else if (type == "archive") {
             if (!icon_path.empty()) {
-                cmd = "abpm install -y --progress --tar \"" + file_path + "\" --icon \"" + icon_path + "\" 2>&1";
+                cmd = prefix + "abpm install -y --progress --tar \"" + file_path + "\" --icon \"" + icon_path + "\" 2>&1";
             } else {
-                cmd = "abpm install -y --progress --tar \"" + file_path + "\" 2>&1";
+                cmd = prefix + "abpm install -y --progress --tar \"" + file_path + "\" 2>&1";
             }
         } else {
-            cmd = "abpm install -y --progress \"" + file_path + "\" 2>&1";
+            cmd = prefix + "abpm install -y --progress \"" + file_path + "\" 2>&1";
         }
 
         g_print("[InstalledPage] Commande d'installation locale : %s\n", cmd.c_str());
@@ -822,6 +825,8 @@ void InstalledPage::start_uninstallation(const core::InstalledApp& app) {
             cmd = "abpm remove -y --progress --flatpak \"" + target + "\" 2>&1";
         } else if (app.source == "dnf" || app.source == "rpm") {
             cmd = "pkexec abpm remove -y --progress --dnf \"" + target + "\" 2>&1";
+        } else if (app.is_system) {
+            cmd = "pkexec abpm remove -y --progress \"" + target + "\" 2>&1";
         } else {
             cmd = "abpm remove -y --progress \"" + target + "\" 2>&1";
         }

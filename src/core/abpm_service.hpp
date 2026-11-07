@@ -74,6 +74,7 @@ public:
     static void invalidate_updates_cache();
 
     static std::vector<ArchiveIcon> extract_archive_icons(const std::string& archive_path);
+    static bool is_current_user_admin();
 };
 
 } // namespace bluehub::core
