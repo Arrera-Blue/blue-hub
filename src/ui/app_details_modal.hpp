@@ -17,6 +17,7 @@ public:
     void show_app(const core::InstalledApp& app);
 
     sigc::signal<void()>& signal_app_uninstalled() { return m_signal_app_uninstalled; }
+    sigc::signal<void(const core::InstalledApp&)>& signal_uninstall_requested() { return m_signal_uninstall_requested; }
     sigc::signal<void(const core::DiscoverApp&)>& signal_install_requested() { return m_signal_install_requested; }
     sigc::signal<void(const core::UpdateItem&)>& signal_update_requested() { return m_signal_update_requested; }
 
@@ -82,6 +83,7 @@ private:
     core::UpdateItem m_fetched_update_item;
 
     sigc::signal<void()> m_signal_app_uninstalled;
+    sigc::signal<void(const core::InstalledApp&)> m_signal_uninstall_requested;
     sigc::signal<void(const core::DiscoverApp&)> m_signal_install_requested;
     sigc::signal<void(const core::UpdateItem&)> m_signal_update_requested;
     Glib::Dispatcher m_uninstall_dispatcher;

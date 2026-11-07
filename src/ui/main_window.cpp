@@ -84,6 +84,11 @@ MainWindow::MainWindow() {
         m_installed_page.start_installation(app);
     });
 
+    m_discover_page.signal_uninstall_app().connect([this](const core::InstalledApp& app) {
+        switch_tab("installed");
+        m_installed_page.start_uninstallation(app);
+    });
+
     m_discover_page.signal_update_app().connect([this](const core::UpdateItem& item) {
         switch_tab("updates");
         m_updates_page.start_single_update(item);

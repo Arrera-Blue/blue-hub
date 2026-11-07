@@ -497,12 +497,16 @@ void AppDetailsModal::on_install_clicked() {
             try {
                 int btn = dialog->choose_finish(res);
                 if (btn == 1) {
-                    m_btn_install.set_sensitive(false);
-                    m_btn_install.set_label("Désinstallation...");
-                    std::thread([this]() {
-                        core::AbpmService::uninstall_app(m_current_app.package, m_current_app.source);
-                        m_uninstall_dispatcher.emit();
-                    }).detach();
+                    core::InstalledApp inst;
+                    inst.id = m_current_app.id;
+                    inst.name = m_current_app.name;
+                    inst.package = m_current_app.package;
+                    inst.source = m_current_app.source;
+                    inst.icon = m_current_app.icon;
+                    inst.local_icon_path = m_current_app.local_icon_path;
+                    inst.is_system = m_is_system;
+                    m_signal_uninstall_requested.emit(inst);
+                    hide();
                 }
             } catch (...) {}
         });

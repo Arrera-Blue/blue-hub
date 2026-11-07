@@ -18,6 +18,7 @@ struct InstallProgress {
     bool is_finished{false};
     bool is_error{false};
     std::string error_message;
+    bool is_uninstall{false};
 };
 
 class InstalledPage : public Gtk::ScrolledWindow {
@@ -28,6 +29,7 @@ public:
     void reload_apps();
     void start_installation(const core::DiscoverApp& app);
     void start_local_installation(const std::string& file_path, const std::string& type, const std::string& icon_path = "");
+    void start_uninstallation(const core::InstalledApp& app);
     sigc::signal<void(const core::UpdateItem&)>& signal_update_app() { return m_signal_update_app; }
 
 private:
@@ -38,6 +40,7 @@ private:
     void render_app_list();
     void on_install_progress_updated();
     void send_install_notification(const std::string& app_name);
+    void send_uninstall_notification(const std::string& app_name);
 
     Gtk::Box* create_installed_row(const core::InstalledApp& app);
 

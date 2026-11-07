@@ -282,6 +282,9 @@ void InstalledPage::open_app_details(const core::InstalledApp& app) {
             m_details_modal->signal_app_uninstalled().connect([this]() {
                 reload_apps();
             });
+            m_details_modal->signal_uninstall_requested().connect([this](const core::InstalledApp& u_app) {
+                start_uninstallation(u_app);
+            });
             m_details_modal->signal_install_requested().connect([this](const core::DiscoverApp& d_app) {
                 start_installation(d_app);
             });
@@ -344,10 +347,7 @@ void InstalledPage::on_uninstall_requested(const core::InstalledApp& app) {
         try {
             int btn = dialog->choose_finish(res);
             if (btn == 1) {
-                std::thread([this, app]() {
-                    core::AbpmService::uninstall_app(app.package, app.source);
-                    reload_apps();
-                }).detach();
+                start_uninstallation(app);
             }
         } catch (...) {}
     });
@@ -407,6 +407,7 @@ void InstalledPage::start_installation(const core::DiscoverApp& app) {
         m_current_install.is_finished = false;
         m_current_install.is_error = false;
         m_current_install.error_message = "";
+        m_current_install.is_uninstall = false;
     }
 
     if (m_install_thread.joinable()) {
@@ -540,8 +541,13 @@ void InstalledPage::on_install_progress_updated() {
     m_install_progress_bar.set_fraction(std::clamp(progress.percentage / 100.0, 0.0, 1.0));
 
     if (progress.is_finished) {
-        send_install_notification(progress.app_name);
+        if (progress.is_uninstall) {
+            send_uninstall_notification(progress.app_name);
+        } else {
+            send_install_notification(progress.app_name);
+        }
         core::AbpmService::invalidate_installed_cache();
+        core::AbpmService::invalidate_updates_cache();
         reload_apps();
 
         Glib::signal_timeout().connect_once([this]() {
@@ -574,6 +580,31 @@ void InstalledPage::send_install_notification(const std::string& app_name) {
     }
 
     std::string fallback = "notify-send -i software-installed-symbolic \"Installation terminée\" \"" + app_name + " est prête à être utilisée.\" >/dev/null 2>&1 &";
+    system(fallback.c_str());
+}
+
+void InstalledPage::send_uninstall_notification(const std::string& app_name) {
+    bool has_desktop = false;
+    const char* home = std::getenv("HOME");
+    if (std::filesystem::exists("/usr/share/applications/io.github.arrerasoftware.bluehub.desktop") ||
+        (home && std::filesystem::exists(std::string(home) + "/.local/share/applications/io.github.arrerasoftware.bluehub.desktop"))) {
+        has_desktop = true;
+    }
+
+    if (has_desktop) {
+        try {
+            auto app = Gio::Application::get_default();
+            if (app) {
+                auto notif = Gio::Notification::create("Désinstallation terminée");
+                notif->set_body(app_name + " a été désinstallée avec succès.");
+                notif->set_icon(Gio::ThemedIcon::create("user-trash-symbolic"));
+                app->send_notification("uninstall-" + app_name, notif);
+                return;
+            }
+        } catch (...) {}
+    }
+
+    std::string fallback = "notify-send -i user-trash-symbolic \"Désinstallation terminée\" \"" + app_name + " a été désinstallée avec succès.\" >/dev/null 2>&1 &";
     system(fallback.c_str());
 }
 
@@ -615,6 +646,7 @@ void InstalledPage::start_local_installation(const std::string& file_path, const
         m_current_install.is_finished = false;
         m_current_install.is_error = false;
         m_current_install.error_message = "";
+        m_current_install.is_uninstall = false;
     }
 
     if (m_install_thread.joinable()) {
@@ -713,6 +745,159 @@ void InstalledPage::start_local_installation(const std::string& file_path, const
                 } else {
                     m_current_install.is_error = true;
                     m_current_install.error_message = "L'installation a échoué (code " + std::to_string(term_code) + ").";
+                }
+            }
+        }
+        m_install_dispatcher.emit();
+        m_is_installing = false;
+    });
+}
+
+void InstalledPage::start_uninstallation(const core::InstalledApp& app) {
+    if (m_is_installing) {
+        g_warning("[InstalledPage] Une opération est déjà en cours !");
+        return;
+    }
+    m_is_installing = true;
+
+    // 1. Mise à jour de la bannière visuelle
+    m_install_title_label.set_text("Désinstallation de " + app.name);
+    m_install_status_label.set_text("Démarrage de la désinstallation...");
+    m_install_pct_label.set_text("0 %");
+    m_install_progress_bar.set_fraction(0.0);
+
+    std::string icon_path = app.local_icon_path;
+    if (icon_path.empty() || !std::filesystem::exists(icon_path)) {
+        icon_path = core::AbpmService::find_local_app_icon(app.icon, app.id, app.package);
+    }
+
+    if (!icon_path.empty() && std::filesystem::exists(icon_path)) {
+        m_install_icon.set(icon_path);
+    } else {
+        auto display = Gdk::Display::get_default();
+        std::string clean_icon = app.icon;
+        if (clean_icon.size() > 4 && clean_icon.rfind(".png") == clean_icon.size() - 4) {
+            clean_icon = clean_icon.substr(0, clean_icon.size() - 4);
+        }
+        bool has_icon = false;
+        if (display) {
+            auto theme = Gtk::IconTheme::get_for_display(display);
+            if (theme) {
+                if (theme->has_icon(clean_icon)) {
+                    m_install_icon.set_from_icon_name(clean_icon);
+                    has_icon = true;
+                } else if (theme->has_icon(app.id)) {
+                    m_install_icon.set_from_icon_name(app.id);
+                    has_icon = true;
+                }
+            }
+        }
+        if (!has_icon) {
+            m_install_icon.set_from_icon_name("user-trash-symbolic");
+        }
+    }
+    m_install_icon.set_pixel_size(48);
+    m_install_card.set_visible(true);
+
+    {
+        std::lock_guard<std::mutex> lock(m_install_mutex);
+        m_current_install.app_name = app.name;
+        m_current_install.percentage = 0;
+        m_current_install.status_message = "Démarrage de la désinstallation...";
+        m_current_install.is_finished = false;
+        m_current_install.is_error = false;
+        m_current_install.error_message = "";
+        m_current_install.is_uninstall = true;
+    }
+
+    if (m_install_thread.joinable()) {
+        m_install_thread.detach();
+    }
+
+    m_install_thread = std::thread([this, app]() {
+        std::string target = !app.package.empty() ? app.package : app.id;
+        std::string cmd;
+
+        if (app.source == "flatpak") {
+            cmd = "abpm remove -y --progress --flatpak \"" + target + "\" 2>&1";
+        } else if (app.source == "dnf" || app.source == "rpm") {
+            cmd = "pkexec abpm remove -y --progress --dnf \"" + target + "\" 2>&1";
+        } else {
+            cmd = "abpm remove -y --progress \"" + target + "\" 2>&1";
+        }
+
+        g_print("[InstalledPage] Commande de désinstallation : %s\n", cmd.c_str());
+
+        FILE* pipe = popen(cmd.c_str(), "r");
+        if (!pipe) {
+            {
+                std::lock_guard<std::mutex> lock(m_install_mutex);
+                m_current_install.is_error = true;
+                m_current_install.error_message = "Impossible de lancer le processus de désinstallation.";
+            }
+            m_install_dispatcher.emit();
+            m_is_installing = false;
+            return;
+        }
+
+        char buffer[1024];
+        bool has_finished = false;
+        while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+            std::string line(buffer);
+            while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+                line.pop_back();
+            }
+
+            if (line.rfind("PROGRESS:ERROR:", 0) == 0) {
+                std::string err = line.substr(15);
+                {
+                    std::lock_guard<std::mutex> lock(m_install_mutex);
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = err;
+                }
+                m_install_dispatcher.emit();
+                break;
+            } else if (line.rfind("PROGRESS:", 0) == 0) {
+                auto first_colon = line.find(':', 9);
+                if (first_colon != std::string::npos) {
+                    std::string pct_str = line.substr(9, first_colon - 9);
+                    std::string msg = line.substr(first_colon + 1);
+                    try {
+                        int pct = std::stoi(pct_str);
+                        {
+                            std::lock_guard<std::mutex> lock(m_install_mutex);
+                            m_current_install.percentage = pct;
+                            m_current_install.status_message = msg;
+                            if (pct >= 100) {
+                                m_current_install.is_finished = true;
+                                has_finished = true;
+                            }
+                        }
+                        m_install_dispatcher.emit();
+                    } catch (...) {}
+                }
+            } else {
+                g_print("[abpm stdout] %s\n", line.c_str());
+            }
+        }
+
+        int exit_code = pclose(pipe);
+        int term_code = WEXITSTATUS(exit_code);
+        g_print("[InstalledPage] Fin de désinstallation, code: %d\n", term_code);
+
+        {
+            std::lock_guard<std::mutex> lock(m_install_mutex);
+            if (!m_current_install.is_error) {
+                if (term_code == 0 || has_finished) {
+                    m_current_install.percentage = 100;
+                    m_current_install.status_message = "Désinstallation terminée avec succès !";
+                    m_current_install.is_finished = true;
+                } else if (term_code == 126 || term_code == 127) {
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = "Autorisation administrateur refusée ou annulée.";
+                } else {
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = "La désinstallation a échoué (code " + std::to_string(term_code) + ").";
                 }
             }
         }
