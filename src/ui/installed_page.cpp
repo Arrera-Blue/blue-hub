@@ -577,4 +577,148 @@ void InstalledPage::send_install_notification(const std::string& app_name) {
     system(fallback.c_str());
 }
 
+void InstalledPage::start_local_installation(const std::string& file_path, const std::string& type, const std::string& icon_path) {
+    if (m_is_installing) {
+        g_warning("[InstalledPage] Une installation est déjà en cours !");
+        return;
+    }
+    m_is_installing = true;
+
+    // Détermination du nom propre de l'application à partir du fichier
+    std::filesystem::path p(file_path);
+    std::string app_name = p.stem().string();
+    if (app_name.size() > 4 && app_name.rfind(".tar") == app_name.size() - 4) {
+        app_name = app_name.substr(0, app_name.size() - 4);
+    }
+
+    // 1. Configuration de la bannière visuelle
+    m_install_title_label.set_text("Installation de " + app_name);
+    m_install_status_label.set_text("Démarrage de l'installation...");
+    m_install_pct_label.set_text("0 %");
+    m_install_progress_bar.set_fraction(0.0);
+
+    if (!icon_path.empty() && std::filesystem::exists(icon_path)) {
+        m_install_icon.set(icon_path);
+    } else if (type == "rpm") {
+        m_install_icon.set_from_icon_name("package-x-generic");
+    } else {
+        m_install_icon.set_from_icon_name("application-x-executable");
+    }
+    m_install_icon.set_pixel_size(48);
+    m_install_card.set_visible(true);
+
+    {
+        std::lock_guard<std::mutex> lock(m_install_mutex);
+        m_current_install.app_name = app_name;
+        m_current_install.percentage = 0;
+        m_current_install.status_message = "Démarrage de l'installation...";
+        m_current_install.is_finished = false;
+        m_current_install.is_error = false;
+        m_current_install.error_message = "";
+    }
+
+    if (m_install_thread.joinable()) {
+        m_install_thread.detach();
+    }
+
+    m_install_thread = std::thread([this, file_path, type, icon_path]() {
+        std::string cmd;
+        if (type == "rpm") {
+            cmd = "pkexec abpm install -y --progress --rpm \"" + file_path + "\" 2>&1";
+        } else if (type == "appimage") {
+            if (!icon_path.empty()) {
+                cmd = "abpm install -y --progress --appimage \"" + file_path + "\" --icon \"" + icon_path + "\" 2>&1";
+            } else {
+                cmd = "abpm install -y --progress --appimage \"" + file_path + "\" 2>&1";
+            }
+        } else if (type == "archive") {
+            if (!icon_path.empty()) {
+                cmd = "abpm install -y --progress --tar \"" + file_path + "\" --icon \"" + icon_path + "\" 2>&1";
+            } else {
+                cmd = "abpm install -y --progress --tar \"" + file_path + "\" 2>&1";
+            }
+        } else {
+            cmd = "abpm install -y --progress \"" + file_path + "\" 2>&1";
+        }
+
+        g_print("[InstalledPage] Commande d'installation locale : %s\n", cmd.c_str());
+
+        FILE* pipe = popen(cmd.c_str(), "r");
+        if (!pipe) {
+            {
+                std::lock_guard<std::mutex> lock(m_install_mutex);
+                m_current_install.is_error = true;
+                m_current_install.error_message = "Impossible de lancer le processus d'installation.";
+            }
+            m_install_dispatcher.emit();
+            m_is_installing = false;
+            return;
+        }
+
+        char buffer[1024];
+        bool has_finished = false;
+        while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+            std::string line(buffer);
+            while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+                line.pop_back();
+            }
+
+            if (line.rfind("PROGRESS:ERROR:", 0) == 0) {
+                std::string err = line.substr(15);
+                {
+                    std::lock_guard<std::mutex> lock(m_install_mutex);
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = err;
+                }
+                m_install_dispatcher.emit();
+                break;
+            } else if (line.rfind("PROGRESS:", 0) == 0) {
+                auto first_colon = line.find(':', 9);
+                if (first_colon != std::string::npos) {
+                    std::string pct_str = line.substr(9, first_colon - 9);
+                    std::string msg = line.substr(first_colon + 1);
+                    try {
+                        int pct = std::stoi(pct_str);
+                        {
+                            std::lock_guard<std::mutex> lock(m_install_mutex);
+                            m_current_install.percentage = pct;
+                            m_current_install.status_message = msg;
+                            if (pct >= 100) {
+                                m_current_install.is_finished = true;
+                                has_finished = true;
+                            }
+                        }
+                        m_install_dispatcher.emit();
+                    } catch (...) {}
+                }
+            } else {
+                g_print("[abpm stdout] %s\n", line.c_str());
+            }
+        }
+
+        int exit_code = pclose(pipe);
+        int term_code = WEXITSTATUS(exit_code);
+        g_print("[InstalledPage] Fin d'installation locale, code: %d\n", term_code);
+
+        {
+            std::lock_guard<std::mutex> lock(m_install_mutex);
+            if (!m_current_install.is_error) {
+                if (term_code == 0 || has_finished) {
+                    m_current_install.percentage = 100;
+                    m_current_install.status_message = "Installation terminée avec succès !";
+                    m_current_install.is_finished = true;
+                } else if (term_code == 126 || term_code == 127) {
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = "Autorisation administrateur refusée ou annulée.";
+                } else {
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = "L'installation a échoué (code " + std::to_string(term_code) + ").";
+                }
+            }
+        }
+        m_install_dispatcher.emit();
+        m_is_installing = false;
+    });
+}
+
 } // namespace bluehub::ui

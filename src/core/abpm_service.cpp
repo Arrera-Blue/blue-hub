@@ -706,4 +706,75 @@ bool AbpmService::is_update_available(const std::string& id, const std::string& 
     return false;
 }
 
+std::vector<ArchiveIcon> AbpmService::extract_archive_icons(const std::string& archive_path) {
+    std::vector<ArchiveIcon> icons;
+    if (!std::filesystem::exists(archive_path)) return icons;
+
+    std::filesystem::path p(archive_path);
+    std::string stem = p.stem().string();
+    if (stem.size() > 4 && stem.rfind(".tar") == stem.size() - 4) {
+        stem = stem.substr(0, stem.size() - 4);
+    }
+
+    std::string cache_dir = "/tmp/blue-hub/cache/archive_icons/" + stem;
+    try {
+        std::filesystem::create_directories(cache_dir);
+    } catch (...) {}
+
+    std::string ext = p.extension().string();
+    bool is_zip = (ext == ".zip");
+    std::string list_cmd = is_zip ? ("unzip -Z1 \"" + archive_path + "\" 2>/dev/null")
+                                  : ("tar -tf \"" + archive_path + "\" 2>/dev/null");
+
+    FILE* pipe = popen(list_cmd.c_str(), "r");
+    if (!pipe) return icons;
+
+    char buffer[1024];
+    std::vector<std::string> matching;
+    while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+        std::string line(buffer);
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+
+        std::string lower = line;
+        for (auto& c : lower) c = std::tolower(static_cast<unsigned char>(c));
+
+        if ((lower.ends_with(".png") || lower.ends_with(".svg")) &&
+            lower.find("__macosx") == std::string::npos &&
+            lower.find("/.") == std::string::npos &&
+            lower.find("node_modules") == std::string::npos) {
+            matching.push_back(line);
+        }
+    }
+    pclose(pipe);
+
+    if (matching.empty()) return icons;
+    if (matching.size() > 8) matching.resize(8);
+
+    std::string extract_cmd;
+    if (is_zip) {
+        extract_cmd = "unzip -o \"" + archive_path + "\"";
+        for (const auto& m : matching) extract_cmd += " \"" + m + "\"";
+        extract_cmd += " -d \"" + cache_dir + "\" >/dev/null 2>&1";
+    } else {
+        extract_cmd = "tar -xf \"" + archive_path + "\" -C \"" + cache_dir + "\"";
+        for (const auto& m : matching) extract_cmd += " \"" + m + "\"";
+        extract_cmd += " >/dev/null 2>&1";
+    }
+
+    int res = system(extract_cmd.c_str());
+    (void)res;
+
+    for (const auto& entry : matching) {
+        std::string full_path = cache_dir + "/" + entry;
+        if (std::filesystem::exists(full_path)) {
+            ArchiveIcon item;
+            item.name = std::filesystem::path(entry).filename().string();
+            item.local_path = full_path;
+            icons.push_back(item);
+        }
+    }
+
+    return icons;
+}
+
 } // namespace bluehub::core

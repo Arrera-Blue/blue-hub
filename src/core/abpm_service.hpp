@@ -52,6 +52,11 @@ struct UpdateItem {
     std::string summary;
 };
 
+struct ArchiveIcon {
+    std::string name;
+    std::string local_path;
+};
+
 class AbpmService {
 public:
     static std::vector<DiscoverApp> get_discover_apps(int page = 1, int per_page = 6);
@@ -67,6 +72,8 @@ public:
     static std::vector<UpdateItem> get_available_updates(bool force_refresh = false);
     static bool is_update_available(const std::string& id, const std::string& package, UpdateItem& out_update);
     static void invalidate_updates_cache();
+
+    static std::vector<ArchiveIcon> extract_archive_icons(const std::string& archive_path);
 };
 
 } // namespace bluehub::core

@@ -20,6 +20,10 @@ private:
 
     void switch_tab(const std::string& tab_name);
 
+    void show_archive_icon_dialog(const std::string& archive_path, 
+                                  const std::string& archive_name, 
+                                  const std::vector<core::ArchiveIcon>& icons);
+
     // Barre de titre / HeaderBar
     Gtk::HeaderBar m_header_bar;
 

@@ -131,24 +131,196 @@ void MainWindow::on_about_clicked() {
     about->present();
 }
 
-void MainWindow::on_install_archive_clicked() {
+void MainWindow::on_install_rpm_clicked() {
     m_menu_popover.popdown();
-    g_print("[Action] Installer depuis une archive cliqué\n");
+
+    auto file_dialog = Gtk::FileDialog::create();
+    file_dialog->set_title("Sélectionner un paquet RPM");
+
+    auto filter = Gtk::FileFilter::create();
+    filter->set_name("Paquets RPM (*.rpm)");
+    filter->add_pattern("*.rpm");
+    filter->add_mime_type("application/x-rpm");
+
+    auto filters = Gio::ListStore<Gtk::FileFilter>::create();
+    filters->append(filter);
+    file_dialog->set_filters(filters);
+
+    file_dialog->open(*this, [this, file_dialog](const Glib::RefPtr<Gio::AsyncResult>& res) {
+        try {
+            auto file = file_dialog->open_finish(res);
+            if (file) {
+                std::string path = file->get_path();
+                if (!path.empty()) {
+                    switch_tab("installed");
+                    m_installed_page.start_local_installation(path, "rpm");
+                }
+            }
+        } catch (...) {}
+    });
 }
 
 void MainWindow::on_install_appimage_clicked() {
     m_menu_popover.popdown();
-    g_print("[Action] Installer depuis une APPIMAGE cliqué\n");
-}
 
-void MainWindow::on_install_rpm_clicked() {
-    m_menu_popover.popdown();
-    g_print("[Action] Installer depuis un RPM cliqué\n");
+    auto file_dialog = Gtk::FileDialog::create();
+    file_dialog->set_title("Sélectionner une application AppImage");
+
+    auto filter = Gtk::FileFilter::create();
+    filter->set_name("Applications AppImage (*.AppImage, *.appimage)");
+    filter->add_pattern("*.AppImage");
+    filter->add_pattern("*.appimage");
+
+    auto filters = Gio::ListStore<Gtk::FileFilter>::create();
+    filters->append(filter);
+    file_dialog->set_filters(filters);
+
+    file_dialog->open(*this, [this, file_dialog](const Glib::RefPtr<Gio::AsyncResult>& res) {
+        try {
+            auto file = file_dialog->open_finish(res);
+            if (file) {
+                std::string path = file->get_path();
+                if (!path.empty()) {
+                    switch_tab("installed");
+                    m_installed_page.start_local_installation(path, "appimage");
+                }
+            }
+        } catch (...) {}
+    });
 }
 
 void MainWindow::on_preferences_clicked() {
     m_menu_popover.popdown();
     g_print("[Action] Préférences cliqué\n");
+}
+
+void MainWindow::on_install_archive_clicked() {
+    m_menu_popover.popdown();
+
+    auto file_dialog = Gtk::FileDialog::create();
+    file_dialog->set_title("Sélectionner une archive d'application");
+
+    auto filter = Gtk::FileFilter::create();
+    filter->set_name("Archives (*.tar.gz, *.tar.xz, *.tar.bz2, *.tar, *.zip)");
+    filter->add_pattern("*.tar.gz");
+    filter->add_pattern("*.tar.xz");
+    filter->add_pattern("*.tar.bz2");
+    filter->add_pattern("*.tar");
+    filter->add_pattern("*.tgz");
+    filter->add_pattern("*.zip");
+
+    auto filters = Gio::ListStore<Gtk::FileFilter>::create();
+    filters->append(filter);
+    file_dialog->set_filters(filters);
+
+    file_dialog->open(*this, [this, file_dialog](const Glib::RefPtr<Gio::AsyncResult>& res) {
+        try {
+            auto file = file_dialog->open_finish(res);
+            if (file) {
+                std::string archive_path = file->get_path();
+                if (archive_path.empty()) return;
+
+                std::string archive_name = file->get_basename();
+
+                // Analyse et extraction des icônes contenues dans l'archive
+                auto icons = core::AbpmService::extract_archive_icons(archive_path);
+
+                if (icons.size() > 1) {
+                    // Plusieurs icônes trouvées : demande à l'utilisateur via une fenêtre visuelle
+                    show_archive_icon_dialog(archive_path, archive_name, icons);
+                } else {
+                    // 0 ou 1 icône trouvée : sélection directe
+                    std::string icon_path = icons.empty() ? "" : icons[0].local_path;
+                    switch_tab("installed");
+                    m_installed_page.start_local_installation(archive_path, "archive", icon_path);
+                }
+            }
+        } catch (...) {}
+    });
+}
+
+void MainWindow::show_archive_icon_dialog(const std::string& archive_path, 
+                                         const std::string& archive_name, 
+                                         const std::vector<core::ArchiveIcon>& icons) {
+    auto dialog = new Gtk::Window();
+    dialog->set_transient_for(*this);
+    dialog->set_modal(true);
+    dialog->set_title("Choisir l'icône de l'application");
+    dialog->set_default_size(440, 360);
+
+    auto root = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 16);
+    root->set_margin(24);
+
+    auto title = Gtk::make_managed<Gtk::Label>("Plusieurs icônes ont été trouvées dans l'archive :");
+    title->add_css_class("title-4");
+    title->set_wrap(true);
+    title->set_halign(Gtk::Align::START);
+    root->append(*title);
+
+    auto subtitle = Gtk::make_managed<Gtk::Label>("Cliquez sur celle que vous souhaitez utiliser pour " + archive_name);
+    subtitle->add_css_class("dim-label");
+    subtitle->set_wrap(true);
+    subtitle->set_halign(Gtk::Align::START);
+    root->append(*subtitle);
+
+    auto scroll = Gtk::make_managed<Gtk::ScrolledWindow>();
+    scroll->set_policy(Gtk::PolicyType::NEVER, Gtk::PolicyType::AUTOMATIC);
+    scroll->set_vexpand(true);
+
+    auto grid = Gtk::make_managed<Gtk::Grid>();
+    grid->set_column_spacing(12);
+    grid->set_row_spacing(12);
+    grid->set_column_homogeneous(true);
+
+    int idx = 0;
+    for (const auto& icon_item : icons) {
+        auto btn = Gtk::make_managed<Gtk::Button>();
+        btn->add_css_class("app-card");
+        btn->set_cursor("pointer");
+
+        auto box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 8);
+        box->set_margin(12);
+        box->set_halign(Gtk::Align::CENTER);
+
+        auto img = Gtk::make_managed<Gtk::Image>(icon_item.local_path);
+        img->set_pixel_size(48);
+        box->append(*img);
+
+        auto lbl = Gtk::make_managed<Gtk::Label>(icon_item.name);
+        lbl->set_ellipsize(Pango::EllipsizeMode::END);
+        lbl->set_max_width_chars(15);
+        box->append(*lbl);
+
+        btn->set_child(*box);
+
+        std::string chosen_icon = icon_item.local_path;
+        btn->signal_clicked().connect([this, dialog, archive_path, chosen_icon]() {
+            dialog->close();
+            delete dialog;
+            switch_tab("installed");
+            m_installed_page.start_local_installation(archive_path, "archive", chosen_icon);
+        });
+
+        grid->attach(*btn, idx % 3, idx / 3);
+        idx++;
+    }
+
+    scroll->set_child(*grid);
+    root->append(*scroll);
+
+    auto btn_cancel = Gtk::make_managed<Gtk::Button>("Utiliser l'icône par défaut");
+    btn_cancel->add_css_class("pill");
+    btn_cancel->set_halign(Gtk::Align::CENTER);
+    btn_cancel->signal_clicked().connect([this, dialog, archive_path]() {
+        dialog->close();
+        delete dialog;
+        switch_tab("installed");
+        m_installed_page.start_local_installation(archive_path, "archive", "");
+    });
+    root->append(*btn_cancel);
+
+    dialog->set_child(*root);
+    dialog->present();
 }
 
 } // namespace bluehub::ui
