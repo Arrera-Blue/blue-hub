@@ -67,6 +67,10 @@ private:
     Gtk::Label m_user_count_label;
     Gtk::Box m_user_list_box{Gtk::Orientation::VERTICAL, 10};
 
+    Gtk::Box m_sudo_header_box{Gtk::Orientation::HORIZONTAL};
+    Gtk::Label m_sudo_count_label;
+    Gtk::Box m_sudo_list_box{Gtk::Orientation::VERTICAL, 10};
+
     Gtk::Box m_system_header_box{Gtk::Orientation::HORIZONTAL};
     Gtk::Label m_system_count_label;
     Gtk::Box m_system_list_box{Gtk::Orientation::VERTICAL, 10};

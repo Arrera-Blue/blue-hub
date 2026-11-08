@@ -1,5 +1,6 @@
 #include "installed_page.hpp"
 #include <filesystem>
+#include <fstream>
 #include <thread>
 #include <algorithm>
 #include <cstdio>
@@ -64,12 +65,23 @@ InstalledPage::InstalledPage() {
     m_root_box.append(m_user_header_box);
     m_root_box.append(m_user_list_box);
 
-    // 2. En-tête de la catégorie Utilitaires système (en dessous)
+    // 2. En-tête des applications pour tous les utilisateurs (Sudo)
+    m_sudo_header_box.add_css_class("installed-section-separator");
+    m_sudo_count_label.add_css_class("installed-count-label");
+    m_sudo_count_label.set_halign(Gtk::Align::START);
+    m_sudo_count_label.set_hexpand(true);
+    m_sudo_count_label.set_label("Applications pour tous les utilisateurs (Sudo)");
+    m_sudo_header_box.append(m_sudo_count_label);
+
+    m_root_box.append(m_sudo_header_box);
+    m_root_box.append(m_sudo_list_box);
+
+    // 3. En-tête des utilitaires de base de l'OS (en dessous)
     m_system_header_box.add_css_class("installed-section-separator");
     m_system_count_label.add_css_class("installed-count-label");
     m_system_count_label.set_halign(Gtk::Align::START);
     m_system_count_label.set_hexpand(true);
-    m_system_count_label.set_label("Utilitaires système");
+    m_system_count_label.set_label("Utilitaires de base de l'OS");
     m_system_header_box.append(m_system_count_label);
 
     m_root_box.append(m_system_header_box);
@@ -104,20 +116,26 @@ void InstalledPage::render_app_list() {
     while (auto child = m_user_list_box.get_first_child()) {
         m_user_list_box.remove(*child);
     }
+    while (auto child = m_sudo_list_box.get_first_child()) {
+        m_sudo_list_box.remove(*child);
+    }
     while (auto child = m_system_list_box.get_first_child()) {
         m_system_list_box.remove(*child);
     }
 
     std::vector<core::InstalledApp> user_apps;
-    std::vector<core::InstalledApp> system_apps;
+    std::vector<core::InstalledApp> sudo_apps;
+    std::vector<core::InstalledApp> os_apps;
 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         for (const auto& app : m_apps) {
-            if (app.is_system) {
-                system_apps.push_back(app);
-            } else {
+            if (!app.is_system) {
                 user_apps.push_back(app);
+            } else if (core::AbpmService::is_base_os_utility(app.id, app.package)) {
+                os_apps.push_back(app);
+            } else {
+                sudo_apps.push_back(app);
             }
         }
     }
@@ -127,15 +145,30 @@ void InstalledPage::render_app_list() {
         return g_utf8_collate(a.name.c_str(), b.name.c_str()) < 0;
     };
     std::sort(user_apps.begin(), user_apps.end(), alphabet_sort);
-    std::sort(system_apps.begin(), system_apps.end(), alphabet_sort);
+    std::sort(sudo_apps.begin(), sudo_apps.end(), alphabet_sort);
+    std::sort(os_apps.begin(), os_apps.end(), alphabet_sort);
 
-    m_user_count_label.set_label("Applications installées (" + std::to_string(user_apps.size()) + ")");
+    // 1. Applications utilisateur
+    m_user_count_label.set_label("Applications utilisateur (" + std::to_string(user_apps.size()) + ")");
+    m_user_header_box.set_visible(!user_apps.empty());
+    m_user_list_box.set_visible(!user_apps.empty());
     for (const auto& app : user_apps) {
         m_user_list_box.append(*create_installed_row(app));
     }
 
-    m_system_count_label.set_label("Utilitaires système (" + std::to_string(system_apps.size()) + ")");
-    for (const auto& app : system_apps) {
+    // 2. Applications pour tous les utilisateurs (Sudo)
+    m_sudo_count_label.set_label("Applications pour tous les utilisateurs (Sudo) (" + std::to_string(sudo_apps.size()) + ")");
+    m_sudo_header_box.set_visible(!sudo_apps.empty());
+    m_sudo_list_box.set_visible(!sudo_apps.empty());
+    for (const auto& app : sudo_apps) {
+        m_sudo_list_box.append(*create_installed_row(app));
+    }
+
+    // 3. Utilitaires de base de l'OS
+    m_system_count_label.set_label("Utilitaires de base de l'OS (" + std::to_string(os_apps.size()) + ")");
+    m_system_header_box.set_visible(!os_apps.empty());
+    m_system_list_box.set_visible(!os_apps.empty());
+    for (const auto& app : os_apps) {
         m_system_list_box.append(*create_installed_row(app));
     }
 }
@@ -207,6 +240,11 @@ Gtk::Box* InstalledPage::create_installed_row(const core::InstalledApp& app) {
         badge->add_css_class("badge-source");
         badge->add_css_class("badge-appimage");
         sub_box->append(*badge);
+    } else if (app.source == "dnf" || app.source == "rpm") {
+        auto badge = Gtk::make_managed<Gtk::Label>("RPM");
+        badge->add_css_class("badge-source");
+        badge->add_css_class("badge-dnf");
+        sub_box->append(*badge);
     }
 
     if (!app.version.empty()) {
@@ -258,8 +296,8 @@ Gtk::Box* InstalledPage::create_installed_row(const core::InstalledApp& app) {
         actions_box->append(*icon_btn);
     }
 
-    // Action C : Désinstallation directe (non-système ou applications installées au niveau système)
-    if (!app.is_system || app.source == "appimage" || app.source == "archive") {
+    // Action C : Désinstallation directe (autorisée pour toutes les applications sauf les utilitaires de base de l'OS)
+    if (!core::AbpmService::is_base_os_utility(app.id, app.package)) {
         auto delete_btn = Gtk::make_managed<Gtk::Button>();
         delete_btn->set_icon_name("user-trash-symbolic");
         delete_btn->add_css_class("row-action-btn");
@@ -328,7 +366,7 @@ void InstalledPage::on_change_icon(const core::InstalledApp& app) {
             if (file) {
                 std::string path = file->get_path();
                 if (!path.empty()) {
-                    core::AbpmService::set_app_icon(app.package, path);
+                    core::AbpmService::set_app_icon(!app.package.empty() ? app.package : app.name, path, app.is_system);
                     reload_apps();
                 }
             }
@@ -460,6 +498,25 @@ void InstalledPage::start_installation(const core::DiscoverApp& app) {
                     std::lock_guard<std::mutex> lock(m_install_mutex);
                     m_current_install.is_error = true;
                     m_current_install.error_message = err;
+                }
+                m_install_dispatcher.emit();
+                break;
+            } else if (line.find("Relancez avec sudo") != std::string::npos ||
+                       line.find("privilèges administrateur") != std::string::npos ||
+                       line.find("privileges administrateur") != std::string::npos) {
+                {
+                    std::lock_guard<std::mutex> lock(m_install_mutex);
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = "Droits administrateur requis pour cette installation.";
+                }
+                m_install_dispatcher.emit();
+                break;
+            } else if (line.find("Erreur lors de l") != std::string::npos ||
+                       line.rfind("[ERREUR]", 0) == 0) {
+                {
+                    std::lock_guard<std::mutex> lock(m_install_mutex);
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = line;
                 }
                 m_install_dispatcher.emit();
                 break;
@@ -658,22 +715,24 @@ void InstalledPage::start_local_installation(const std::string& file_path, const
     m_install_thread = std::thread([this, file_path, type, icon_path, as_system]() {
         std::string cmd;
         std::string prefix = as_system ? "pkexec " : "";
+        std::string scope_flag = as_system ? " --system" : " --user";
+
         if (type == "rpm") {
             cmd = "pkexec abpm install -y --progress --rpm \"" + file_path + "\" 2>&1";
         } else if (type == "appimage") {
             if (!icon_path.empty()) {
-                cmd = prefix + "abpm install -y --progress --appimage \"" + file_path + "\" --icon \"" + icon_path + "\" 2>&1";
+                cmd = prefix + "abpm install -y --progress --appimage \"" + file_path + "\" --icon \"" + icon_path + "\"" + scope_flag + " 2>&1";
             } else {
-                cmd = prefix + "abpm install -y --progress --appimage \"" + file_path + "\" 2>&1";
+                cmd = prefix + "abpm install -y --progress --appimage \"" + file_path + "\"" + scope_flag + " 2>&1";
             }
         } else if (type == "archive") {
             if (!icon_path.empty()) {
-                cmd = prefix + "abpm install -y --progress --tar \"" + file_path + "\" --icon \"" + icon_path + "\" 2>&1";
+                cmd = prefix + "abpm install -y --progress --tar \"" + file_path + "\" --icon \"" + icon_path + "\"" + scope_flag + " 2>&1";
             } else {
-                cmd = prefix + "abpm install -y --progress --tar \"" + file_path + "\" 2>&1";
+                cmd = prefix + "abpm install -y --progress --tar \"" + file_path + "\"" + scope_flag + " 2>&1";
             }
         } else {
-            cmd = prefix + "abpm install -y --progress \"" + file_path + "\" 2>&1";
+            cmd = prefix + "abpm install -y --progress \"" + file_path + "\"" + scope_flag + " 2>&1";
         }
 
         g_print("[InstalledPage] Commande d'installation locale : %s\n", cmd.c_str());
@@ -704,6 +763,25 @@ void InstalledPage::start_local_installation(const std::string& file_path, const
                     std::lock_guard<std::mutex> lock(m_install_mutex);
                     m_current_install.is_error = true;
                     m_current_install.error_message = err;
+                }
+                m_install_dispatcher.emit();
+                break;
+            } else if (line.find("Relancez avec sudo") != std::string::npos ||
+                       line.find("privilèges administrateur") != std::string::npos ||
+                       line.find("privileges administrateur") != std::string::npos) {
+                {
+                    std::lock_guard<std::mutex> lock(m_install_mutex);
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = "Droits administrateur requis pour cette installation.";
+                }
+                m_install_dispatcher.emit();
+                break;
+            } else if (line.find("Erreur lors de l") != std::string::npos ||
+                       line.rfind("[ERREUR]", 0) == 0) {
+                {
+                    std::lock_guard<std::mutex> lock(m_install_mutex);
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = line;
                 }
                 m_install_dispatcher.emit();
                 break;
@@ -819,19 +897,58 @@ void InstalledPage::start_uninstallation(const core::InstalledApp& app) {
 
     m_install_thread = std::thread([this, app]() {
         std::string target = !app.package.empty() ? app.package : app.id;
-        std::string cmd;
+        if (target.empty()) target = app.name;
 
+        // Détection si l'application nécessite les droits administrateur (pkexec)
+        bool needs_pkexec = false;
+        if (app.source == "dnf" || app.source == "rpm") {
+            needs_pkexec = true;
+        } else if (app.is_system) {
+            needs_pkexec = true;
+        } else if (app.source == "archive" || app.source == "appimage") {
+            if (app.icon.rfind("/opt/", 0) == 0 || app.icon.rfind("/usr/", 0) == 0 ||
+                std::filesystem::exists("/opt/applications/" + target) ||
+                std::filesystem::exists("/opt/applications/" + app.name)) {
+                needs_pkexec = true;
+            } else {
+                for (const auto& db : {"/var/lib/abpm/archives.json", "/var/lib/abpm/appimages.json"}) {
+                    if (std::filesystem::exists(db)) {
+                        try {
+                            std::ifstream f(db);
+                            std::string content((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                            if ((!target.empty() && content.find("\"" + target + "\"") != std::string::npos) ||
+                                (!app.name.empty() && content.find("\"" + app.name + "\"") != std::string::npos)) {
+                                needs_pkexec = true;
+                                break;
+                            }
+                        } catch (...) {}
+                    }
+                }
+            }
+        }
+
+        std::string cmd;
         if (app.source == "flatpak") {
             cmd = "abpm remove -y --progress --flatpak \"" + target + "\" 2>&1";
         } else if (app.source == "dnf" || app.source == "rpm") {
             cmd = "pkexec abpm remove -y --progress --dnf \"" + target + "\" 2>&1";
-        } else if (app.is_system) {
-            cmd = "pkexec abpm remove -y --progress \"" + target + "\" 2>&1";
+        } else if (needs_pkexec || app.is_system) {
+            cmd = "pkexec abpm remove -y --progress --system \"" + target + "\" 2>&1";
         } else {
-            cmd = "abpm remove -y --progress \"" + target + "\" 2>&1";
+            cmd = "abpm remove -y --progress --user \"" + target + "\" 2>&1";
         }
 
         g_print("[InstalledPage] Commande de désinstallation : %s\n", cmd.c_str());
+
+        // Progression initiale indicative pour les formats n'émettant pas de balises PROGRESS:
+        if (app.source == "archive" || app.source == "appimage") {
+            {
+                std::lock_guard<std::mutex> lock(m_install_mutex);
+                m_current_install.percentage = 35;
+                m_current_install.status_message = "Suppression des fichiers en cours...";
+            }
+            m_install_dispatcher.emit();
+        }
 
         FILE* pipe = popen(cmd.c_str(), "r");
         if (!pipe) {
@@ -862,6 +979,37 @@ void InstalledPage::start_uninstallation(const core::InstalledApp& app) {
                 }
                 m_install_dispatcher.emit();
                 break;
+            } else if (line.find("Relancez avec sudo") != std::string::npos ||
+                       line.find("privilèges administrateur") != std::string::npos ||
+                       line.find("privileges administrateur") != std::string::npos) {
+                {
+                    std::lock_guard<std::mutex> lock(m_install_mutex);
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = "Droits administrateur requis pour supprimer cette application.";
+                }
+                m_install_dispatcher.emit();
+                break;
+            } else if (line.find("Erreur lors de la") != std::string::npos ||
+                       line.rfind("[ERREUR]", 0) == 0) {
+                {
+                    std::lock_guard<std::mutex> lock(m_install_mutex);
+                    m_current_install.is_error = true;
+                    m_current_install.error_message = line;
+                }
+                m_install_dispatcher.emit();
+                break;
+            } else if (line.find("désinstallée avec succès") != std::string::npos ||
+                       line.find("désinstallé avec succès") != std::string::npos ||
+                       line.find("supprimée avec succès") != std::string::npos ||
+                       line.find("supprimé avec succès") != std::string::npos) {
+                {
+                    std::lock_guard<std::mutex> lock(m_install_mutex);
+                    m_current_install.percentage = 100;
+                    m_current_install.status_message = "Désinstallation terminée avec succès !";
+                    m_current_install.is_finished = true;
+                    has_finished = true;
+                }
+                m_install_dispatcher.emit();
             } else if (line.rfind("PROGRESS:", 0) == 0) {
                 auto first_colon = line.find(':', 9);
                 if (first_colon != std::string::npos) {
@@ -893,7 +1041,7 @@ void InstalledPage::start_uninstallation(const core::InstalledApp& app) {
         {
             std::lock_guard<std::mutex> lock(m_install_mutex);
             if (!m_current_install.is_error) {
-                if (term_code == 0 || has_finished) {
+                if (has_finished || term_code == 0) {
                     m_current_install.percentage = 100;
                     m_current_install.status_message = "Désinstallation terminée avec succès !";
                     m_current_install.is_finished = true;

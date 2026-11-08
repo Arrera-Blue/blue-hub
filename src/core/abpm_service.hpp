@@ -66,7 +66,7 @@ public:
     // Gestion des applications installées
     static std::vector<InstalledApp> get_installed_apps(bool force_refresh = false);
     static bool is_app_installed(const std::string& id, const std::string& package, bool& out_is_system, std::string& out_source, std::string& out_package);
-    static bool set_app_icon(const std::string& package, const std::string& icon_path);
+    static bool set_app_icon(const std::string& package, const std::string& icon_path, bool is_system = false);
     static bool uninstall_app(const std::string& package, const std::string& source);
     static void invalidate_installed_cache();
     static std::vector<UpdateItem> get_available_updates(bool force_refresh = false);
@@ -75,6 +75,7 @@ public:
 
     static std::vector<ArchiveIcon> extract_archive_icons(const std::string& archive_path);
     static bool is_current_user_admin();
+    static bool is_base_os_utility(const std::string& id, const std::string& package = "");
 };
 
 } // namespace bluehub::core

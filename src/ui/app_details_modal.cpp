@@ -201,7 +201,7 @@ void AppDetailsModal::update_action_button() {
             m_btn_update.set_visible(false);
         }
 
-        if (m_is_system && m_current_app.source != "appimage" && m_current_app.source != "archive") {
+        if (core::AbpmService::is_base_os_utility(m_current_app.id, m_current_app.package)) {
             if (m_has_update) {
                 m_btn_install.set_visible(false);
             } else {
@@ -485,7 +485,7 @@ void AppDetailsModal::update_carousel() {
 
 void AppDetailsModal::on_install_clicked() {
     if (m_is_installed) {
-        if (m_is_system && m_current_app.source != "appimage" && m_current_app.source != "archive") return;
+        if (core::AbpmService::is_base_os_utility(m_current_app.id, m_current_app.package)) return;
 
         auto dialog = Gtk::AlertDialog::create("Désinstaller " + m_current_app.name + " ?");
         dialog->set_detail("Cette action supprimera définitivement l'application via abpm.");

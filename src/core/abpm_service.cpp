@@ -3,9 +3,11 @@
 #include <regex>
 #include <sstream>
 #include <filesystem>
+#include <fstream>
 #include <curl/curl.h>
 #include <iostream>
 #include <unordered_map>
+#include <unordered_set>
 #include <mutex>
 #include <unistd.h>
 #include <pwd.h>
@@ -454,6 +456,31 @@ std::vector<InstalledApp> AbpmService::get_installed_apps(bool force_refresh) {
                     app.package = extract_json_field(block, "package");
                     app.is_system = (block.find("\"is_system\":true") != std::string::npos ||
                                      block.find("\"is_system\": true") != std::string::npos);
+
+                    // abpm list --json renvoie par défaut is_system: false pour les archives et AppImages,
+                    // même lorsqu'elles sont installées au niveau système (/opt/applications/).
+                    if (!app.is_system && (app.source == "archive" || app.source == "appimage")) {
+                        if (app.icon.rfind("/opt/", 0) == 0 || app.icon.rfind("/usr/", 0) == 0 ||
+                            std::filesystem::exists("/opt/applications/" + app.package) ||
+                            std::filesystem::exists("/opt/applications/" + app.name)) {
+                            app.is_system = true;
+                        } else {
+                            for (const auto& db : {"/var/lib/abpm/archives.json", "/var/lib/abpm/appimages.json"}) {
+                                if (std::filesystem::exists(db)) {
+                                    try {
+                                        std::ifstream f(db);
+                                        std::string content((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                                        if ((!app.package.empty() && content.find("\"" + app.package + "\"") != std::string::npos) ||
+                                            (!app.name.empty() && content.find("\"" + app.name + "\"") != std::string::npos)) {
+                                            app.is_system = true;
+                                            break;
+                                        }
+                                    } catch (...) {}
+                                }
+                            }
+                        }
+                    }
+
                     apps.push_back(app);
                 }
             }
@@ -545,8 +572,9 @@ bool AbpmService::is_app_installed(const std::string& id, const std::string& pac
     return false;
 }
 
-bool AbpmService::set_app_icon(const std::string& package, const std::string& icon_path) {
-    std::string cmd = "abpm set-icon " + package + " \"" + icon_path + "\"";
+bool AbpmService::set_app_icon(const std::string& package, const std::string& icon_path, bool is_system) {
+    std::string prefix = is_system ? "pkexec " : "";
+    std::string cmd = prefix + "abpm set-icon \"" + package + "\" \"" + icon_path + "\"";
     int exit_status = 0;
     try {
         Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &exit_status);
@@ -810,6 +838,34 @@ bool AbpmService::is_current_user_admin() {
     };
 
     return check_group("wheel") || check_group("sudo") || check_group("admin");
+}
+
+bool AbpmService::is_base_os_utility(const std::string& id, const std::string& package) {
+    static const std::unordered_set<std::string> s_base_os = {
+        "org.gnome.Settings", "arrera-gnome-control-center",
+        "org.gnome.Nautilus", "nautilus",
+        "org.gnome.Ptyxis", "ptyxis",
+        "org.gnome.Terminal",
+        "org.gnome.DiskUtility", "gnome-disk-utility",
+        "org.gnome.Extensions", "gnome-extensions-app",
+        "org.gnome.Tour", "gnome-tour",
+        "org.gnome.baobab", "baobab",
+        "org.gnome.Characters", "gnome-characters",
+        "org.gnome.SimpleScan", "simple-scan",
+        "org.gnome.clocks", "gnome-clocks",
+        "org.gnome.Weather", "gnome-weather",
+        "org.gnome.TextEditor", "gnome-text-editor",
+        "org.gnome.Loupe", "loupe",
+        "org.gnome.Evince", "evince",
+        "org.gnome.SoundRecorder", "gnome-sound-recorder",
+        "org.gnome.GPaste.Ui", "gpaste-ui"
+    };
+
+    std::string clean_id = id;
+    if (clean_id.size() > 8 && clean_id.rfind(".desktop") == clean_id.size() - 8) {
+        clean_id.resize(clean_id.size() - 8);
+    }
+    return s_base_os.count(id) > 0 || s_base_os.count(clean_id) > 0 || (!package.empty() && s_base_os.count(package) > 0);
 }
 
 } // namespace bluehub::core
