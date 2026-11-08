@@ -7,8 +7,8 @@ int main(int argc, char* argv[]) {
     // 1. Initialisation de Libadwaita
     adw_init();
 
-    // 2. Création de l'application GTK
-    auto app = Gtk::Application::create("io.github.arrerasoftware.bluehub");
+    // 2. Création de l'application GTK avec support de l'ouverture de fichiers
+    auto app = Gtk::Application::create("io.github.arrerasoftware.bluehub", Gio::Application::Flags::HANDLES_OPEN);
 
     app->signal_startup().connect([app]() {
         auto display = Gdk::Display::get_default();
@@ -44,6 +44,38 @@ int main(int argc, char* argv[]) {
         }
     });
 
-    // 3. Lancement de la fenêtre principale
-    return app->make_window_and_run<bluehub::ui::MainWindow>(argc, argv);
+    bluehub::ui::MainWindow* main_window = nullptr;
+
+    auto get_or_create_window = [&main_window, app]() -> bluehub::ui::MainWindow* {
+        if (!main_window) {
+            main_window = Gtk::make_managed<bluehub::ui::MainWindow>();
+            app->add_window(*main_window);
+            app->signal_window_removed().connect([&main_window](Gtk::Window* win) {
+                if (win == main_window) {
+                    main_window = nullptr;
+                }
+            });
+        }
+        return main_window;
+    };
+
+    // Lancement classique sans arguments
+    app->signal_activate().connect([get_or_create_window]() {
+        auto win = get_or_create_window();
+        win->present();
+    });
+
+    // Lancement ou ouverture avec des fichiers passés en argument
+    app->signal_open().connect([get_or_create_window](const std::vector<Glib::RefPtr<Gio::File>>& files, const Glib::ustring& /*hint*/) {
+        auto win = get_or_create_window();
+        win->present();
+        for (const auto& file : files) {
+            if (file) {
+                win->handle_open_file(file->get_path());
+            }
+        }
+    });
+
+    // 3. Exécution de la boucle principale
+    return app->run(argc, argv);
 }

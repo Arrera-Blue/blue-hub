@@ -1,9 +1,10 @@
 [Desktop Entry]
 Name=Blue Hub
 Comment=Gestionnaire d'applications pour Arrera Blue OS
-Exec=blue-hub
+Exec=blue-hub %F
 Icon=blue-hub
 Terminal=false
 Type=Application
 Categories=System;PackageManager;Settings;
 StartupWMClass=blue-hub
+MimeType=application/x-rpm;application/vnd.appimage;application/x-appimage;application/zip;application/x-tar;application/x-compressed-tar;application/x-bzip-compressed-tar;application/x-xz-compressed-tar;application/x-gzip;application/x-bzip2;application/x-xz;

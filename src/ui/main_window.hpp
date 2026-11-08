@@ -2,6 +2,8 @@
 
 #include <gtkmm.h>
 #include <memory>
+#include <string>
+#include <vector>
 #include "discover_page.hpp"
 #include "installed_page.hpp"
 #include "updates_page.hpp"
@@ -12,6 +14,9 @@ namespace bluehub::ui {
 class MainWindow : public Gtk::ApplicationWindow {
 public:
     MainWindow();
+
+    // Gestion de l'ouverture d'un fichier externe (RPM, AppImage, Archive)
+    void handle_open_file(const std::string& path);
 
 private:
     void on_about_clicked();
@@ -30,6 +35,9 @@ private:
     void show_archive_icon_dialog(const std::string& archive_path, 
                                   const std::string& archive_name, 
                                   const std::vector<core::ArchiveIcon>& icons);
+
+    void handle_install_archive_file(const std::string& archive_path);
+    void prompt_archive_action(const std::string& archive_path);
 
     // Barre de titre / HeaderBar
     Gtk::HeaderBar m_header_bar;

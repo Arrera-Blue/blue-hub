@@ -1,4 +1,8 @@
 #include "main_window.hpp"
+#include "../core/abpm_service.hpp"
+#include <iostream>
+#include <filesystem>
+#include <cctype>
 
 namespace bluehub::ui {
 
@@ -226,58 +230,144 @@ void MainWindow::on_install_archive_clicked() {
             auto file = file_dialog->open_finish(res);
             if (file) {
                 std::string archive_path = file->get_path();
-                if (archive_path.empty()) return;
-
-                std::string archive_name = file->get_basename();
-
-                // Analyse et extraction des icônes contenues dans l'archive
-                auto icons = core::AbpmService::extract_archive_icons(archive_path);
-
-                if (icons.size() > 1) {
-                    // Plusieurs icônes trouvées : demande à l'utilisateur via une fenêtre visuelle
-                    show_archive_icon_dialog(archive_path, archive_name, icons);
-                } else {
-                    // 0 ou 1 icône trouvée : sélection directe
-                    std::string icon_path = icons.empty() ? "" : icons[0].local_path;
-                    prompt_install_scope(archive_path, "archive", archive_name, icon_path);
+                if (!archive_path.empty()) {
+                    handle_install_archive_file(archive_path);
                 }
             }
         } catch (...) {}
     });
 }
 
+void MainWindow::handle_install_archive_file(const std::string& archive_path) {
+    if (archive_path.empty()) return;
+
+    std::string abs_path = std::filesystem::absolute(archive_path).string();
+    std::filesystem::path p(abs_path);
+    std::string archive_name = p.filename().string();
+
+    // Analyse et extraction des icônes en arrière-plan pour ne PAS bloquer l'UI GTK
+    std::thread([this, abs_path, archive_name]() {
+        auto icons = core::AbpmService::extract_archive_icons(abs_path);
+
+        Glib::signal_idle().connect_once([this, abs_path, archive_name, icons]() {
+            if (icons.size() > 1) {
+                show_archive_icon_dialog(abs_path, archive_name, icons);
+            } else {
+                std::string icon_path = icons.empty() ? "" : icons[0].local_path;
+                prompt_install_scope(abs_path, "archive", archive_name, icon_path);
+            }
+        });
+    }).detach();
+}
+
+void MainWindow::prompt_archive_action(const std::string& archive_path) {
+    if (!std::filesystem::exists(archive_path)) return;
+
+    std::string abs_path = std::filesystem::absolute(archive_path).string();
+    std::filesystem::path p(abs_path);
+    std::string filename = p.filename().string();
+
+    auto dialog = Gtk::AlertDialog::create("Archive détectée : " + filename);
+    dialog->set_detail("Souhaitez-vous installer cette application dans Blue Hub ou extraire son contenu dans le gestionnaire de fichiers Nautilus ?");
+    dialog->set_buttons({"Installer l'application", "Extraire dans Nautilus", "Annuler"});
+    dialog->set_default_button(0);
+    dialog->set_cancel_button(2);
+
+    dialog->choose(*this, [this, abs_path, dialog](const Glib::RefPtr<Gio::AsyncResult>& res) {
+        try {
+            int btn = dialog->choose_finish(res);
+            if (btn == 0) {
+                handle_install_archive_file(abs_path);
+            } else if (btn == 1) {
+                // Lancement de Nautilus en arrière-plan avec le fichier sélectionné
+                std::thread([abs_path]() {
+                    std::filesystem::path p(abs_path);
+                    std::string parent_dir = p.parent_path().string();
+
+                    // 1. Tenter d'ouvrir Nautilus en sélectionnant directement l'archive
+                    std::string cmd = "nautilus --select " + Glib::shell_quote(abs_path) + " 2>/dev/null";
+                    int ret = std::system(cmd.c_str());
+
+                    // 2. Si échec, ouvrir le dossier parent dans Nautilus
+                    if (ret != 0 && !parent_dir.empty()) {
+                        std::string fallback = "nautilus " + Glib::shell_quote(parent_dir) + " 2>/dev/null";
+                        int ret2 = std::system(fallback.c_str());
+                        if (ret2 != 0) {
+                            std::string xdg = "xdg-open " + Glib::shell_quote(parent_dir);
+                            (void)std::system(xdg.c_str());
+                        }
+                    }
+                }).detach();
+            }
+        } catch (...) {}
+    });
+}
+
+void MainWindow::handle_open_file(const std::string& path) {
+    std::string local_path = path;
+    if (local_path.rfind("file://", 0) == 0) {
+        try {
+            local_path = Glib::filename_from_uri(local_path);
+        } catch (...) {}
+    }
+
+    if (local_path.empty() || !std::filesystem::exists(local_path)) return;
+
+    std::string abs_path = std::filesystem::absolute(local_path).string();
+    std::filesystem::path p(abs_path);
+    std::string ext = p.extension().string();
+    for (auto& c : ext) c = std::tolower(static_cast<unsigned char>(c));
+
+    std::string filename = p.filename().string();
+    std::string lower_filename = filename;
+    for (auto& c : lower_filename) c = std::tolower(static_cast<unsigned char>(c));
+
+    if (ext == ".rpm") {
+        switch_tab("installed");
+        m_installed_page.start_local_installation(abs_path, "rpm");
+    } else if (ext == ".appimage" || lower_filename.ends_with(".appimage")) {
+        prompt_install_scope(abs_path, "appimage", filename, "");
+    } else if (lower_filename.ends_with(".tar.gz") ||
+               lower_filename.ends_with(".tar.xz") ||
+               lower_filename.ends_with(".tar.bz2") ||
+               lower_filename.ends_with(".tgz") ||
+               lower_filename.ends_with(".tbz2") ||
+               lower_filename.ends_with(".txz") ||
+               ext == ".tar" ||
+               ext == ".zip") {
+        prompt_archive_action(abs_path);
+    } else {
+        g_warning("Type de fichier non supporté par Blue Hub : %s", abs_path.c_str());
+    }
+}
+
 void MainWindow::show_archive_icon_dialog(const std::string& archive_path, 
                                          const std::string& archive_name, 
                                          const std::vector<core::ArchiveIcon>& icons) {
     auto dialog = new Gtk::Window();
+    dialog->set_title("Sélection de l'icône - " + archive_name);
     dialog->set_transient_for(*this);
     dialog->set_modal(true);
-    dialog->set_title("Choisir l'icône de l'application");
-    dialog->set_default_size(440, 360);
+    dialog->set_default_size(480, 360);
 
     auto root = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 16);
-    root->set_margin(24);
+    root->set_margin(20);
 
-    auto title = Gtk::make_managed<Gtk::Label>("Plusieurs icônes ont été trouvées dans l'archive :");
-    title->add_css_class("title-4");
-    title->set_wrap(true);
-    title->set_halign(Gtk::Align::START);
-    root->append(*title);
+    auto lbl_title = Gtk::make_managed<Gtk::Label>("Plusieurs icônes ont été trouvées dans l'archive.");
+    lbl_title->add_css_class("title-3");
+    root->append(*lbl_title);
 
-    auto subtitle = Gtk::make_managed<Gtk::Label>("Cliquez sur celle que vous souhaitez utiliser pour " + archive_name);
-    subtitle->add_css_class("dim-label");
-    subtitle->set_wrap(true);
-    subtitle->set_halign(Gtk::Align::START);
-    root->append(*subtitle);
+    auto lbl_sub = Gtk::make_managed<Gtk::Label>("Cliquez sur l'icône représentative de votre application :");
+    lbl_sub->add_css_class("dim-label");
+    root->append(*lbl_sub);
 
     auto scroll = Gtk::make_managed<Gtk::ScrolledWindow>();
-    scroll->set_policy(Gtk::PolicyType::NEVER, Gtk::PolicyType::AUTOMATIC);
     scroll->set_vexpand(true);
 
     auto grid = Gtk::make_managed<Gtk::Grid>();
-    grid->set_column_spacing(12);
     grid->set_row_spacing(12);
-    grid->set_column_homogeneous(true);
+    grid->set_column_spacing(12);
+    grid->set_halign(Gtk::Align::CENTER);
 
     int idx = 0;
     for (const auto& icon_item : icons) {
