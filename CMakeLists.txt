@@ -40,3 +40,29 @@ target_link_libraries(blue-hub PRIVATE
     PkgConfig::ADWAITA
     CURL::libcurl
 )
+
+include(GNUInstallDirs)
+
+install(TARGETS blue-hub
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+install(FILES data/io.github.arrerasoftware.bluehub.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+)
+
+install(FILES data/style.css data/os_utilities.conf
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/blue-hub
+)
+
+install(DIRECTORY data/icons/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/blue-hub/icons
+)
+
+install(FILES data/icons/blue-hub.png
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/128x128/apps
+)
+
+install(FILES data/icons/blue-hub.png
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/pixmaps
+)

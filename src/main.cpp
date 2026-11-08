@@ -1,5 +1,6 @@
 #include <adwaita.h>
 #include <gtkmm.h>
+#include <filesystem>
 #include "ui/main_window.hpp"
 
 int main(int argc, char* argv[]) {
@@ -16,6 +17,8 @@ int main(int argc, char* argv[]) {
         if (display) {
             auto icon_theme = Gtk::IconTheme::get_for_display(display);
             icon_theme->add_search_path("data/icons");
+            icon_theme->add_search_path("/usr/share/blue-hub/icons");
+            icon_theme->add_search_path("/usr/share/icons/hicolor/128x128/apps");
             icon_theme->add_search_path("/var/lib/flatpak/appstream/flathub/x86_64/active/icons/128x128");
             icon_theme->add_search_path("/var/lib/flatpak/appstream/flathub/x86_64/active/icons/64x64");
             icon_theme->add_search_path("/var/lib/flatpak/appstream/fedora/x86_64/icons/128x128");
@@ -26,7 +29,11 @@ int main(int argc, char* argv[]) {
         // Chargement du style CSS
         auto css_provider = Gtk::CssProvider::create();
         try {
-            css_provider->load_from_path("data/style.css");
+            std::string css_path = "data/style.css";
+            if (!std::filesystem::exists(css_path) && std::filesystem::exists("/usr/share/blue-hub/style.css")) {
+                css_path = "/usr/share/blue-hub/style.css";
+            }
+            css_provider->load_from_path(css_path);
             Gtk::StyleProvider::add_provider_for_display(
                 display,
                 css_provider,
