@@ -57,6 +57,16 @@ struct ArchiveIcon {
     std::string local_path;
 };
 
+struct RepoInfo {
+    std::string id;
+    std::string name;
+    std::string url;
+    std::string type; 
+    bool enabled{true};
+    bool is_protected{false};
+    bool is_testing{false};
+};
+
 class AbpmService {
 public:
     static std::vector<DiscoverApp> get_discover_apps(int page = 1, int per_page = 6);
@@ -76,6 +86,13 @@ public:
     static std::vector<ArchiveIcon> extract_archive_icons(const std::string& archive_path);
     static bool is_current_user_admin();
     static bool is_base_os_utility(const std::string& id, const std::string& package = "");
+
+    // Gestion des dépôts et des préférences
+    static std::vector<RepoInfo> get_repositories();
+    static bool set_repo_enabled(const std::string& repo_id, const std::string& type, bool enabled);
+    static bool add_rpm_repo(const std::string& repo_url_or_path);
+    static bool get_auto_update_enabled();
+    static void set_auto_update_enabled(bool enabled);
 };
 
 } // namespace bluehub::core

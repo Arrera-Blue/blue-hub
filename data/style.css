@@ -660,3 +660,107 @@ window.app-details-window decoration {
 .btn-refresh-updates:hover {
     background: #f1f5f9;
 }
+
+/* --- Préférences de Blue Hub --- */
+.pref-modal-title {
+    font-size: 1.45rem;
+    font-weight: 800;
+    color: #0f172a;
+}
+
+.pref-modal-subtitle {
+    font-size: 0.88rem;
+    color: #64748b;
+}
+
+.pref-section-header {
+    margin-top: 10px;
+    margin-bottom: 4px;
+}
+
+.pref-section-title {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #1e293b;
+}
+
+.pref-section-subtitle {
+    font-size: 0.82rem;
+    color: #64748b;
+    margin-top: -2px;
+    margin-bottom: 4px;
+}
+
+.pref-card {
+    background-color: #f1f5f9;
+    border: 1px solid rgba(0, 0, 0, 0.06);
+    border-radius: 14px;
+    padding: 12px 18px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    transition: all 0.18s ease;
+}
+
+.pref-card:hover {
+    background-color: #ffffff;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.pref-card-title {
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.pref-card-subtitle {
+    font-size: 0.80rem;
+    color: #64748b;
+}
+
+.badge-protected {
+    background-color: #ecfdf5;
+    color: #059669;
+    border: 1px solid #a7f3d0;
+    font-size: 0.70rem;
+    font-weight: 700;
+    border-radius: 6px;
+    padding: 2px 7px;
+    text-transform: uppercase;
+}
+
+.badge-testing {
+    background-color: #fff7ed;
+    color: #c2410c;
+    border: 1px solid #fed7aa;
+    font-size: 0.70rem;
+    font-weight: 700;
+    border-radius: 6px;
+    padding: 2px 7px;
+    text-transform: uppercase;
+}
+
+.pref-warning-banner {
+    background-color: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 10px;
+    padding: 10px 14px;
+    color: #991b1b;
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.btn-add-repo {
+    background-color: #2563eb;
+    color: #ffffff;
+    font-size: 0.85rem;
+    font-weight: 700;
+    padding: 6px 16px;
+    border-radius: 9999px;
+    border: none;
+    box-shadow: 0 2px 6px rgba(37, 99, 235, 0.20);
+    transition: all 0.15s ease;
+}
+
+.btn-add-repo:hover {
+    background-color: #1d4ed8;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+}

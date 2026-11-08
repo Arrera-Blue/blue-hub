@@ -28,6 +28,7 @@ add_executable(blue-hub
     src/ui/installed_page.cpp
     src/ui/updates_page.cpp
     src/ui/flatpak_permissions_modal.cpp
+    src/ui/preferences_modal.cpp
 )
 
 target_include_directories(blue-hub PRIVATE

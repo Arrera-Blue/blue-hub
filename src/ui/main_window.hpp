@@ -1,9 +1,11 @@
 #pragma once
 
 #include <gtkmm.h>
+#include <memory>
 #include "discover_page.hpp"
 #include "installed_page.hpp"
 #include "updates_page.hpp"
+#include "preferences_modal.hpp"
 
 namespace bluehub::ui {
 
@@ -56,6 +58,9 @@ private:
     DiscoverPage m_discover_page;
     InstalledPage m_installed_page;
     UpdatesPage m_updates_page;
+
+    // Modale des préférences
+    std::unique_ptr<PreferencesModal> m_preferences_modal;
 };
 
 } // namespace bluehub::ui

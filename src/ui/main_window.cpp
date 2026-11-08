@@ -196,7 +196,10 @@ void MainWindow::on_install_appimage_clicked() {
 
 void MainWindow::on_preferences_clicked() {
     m_menu_popover.popdown();
-    g_print("[Action] Préférences cliqué\n");
+    if (!m_preferences_modal) {
+        m_preferences_modal = std::make_unique<PreferencesModal>(*this);
+    }
+    m_preferences_modal->show_preferences();
 }
 
 void MainWindow::on_install_archive_clicked() {

@@ -920,4 +920,308 @@ bool AbpmService::is_base_os_utility(const std::string& id, const std::string& p
     return base_os.count(id) > 0 || base_os.count(clean_id) > 0 || (!package.empty() && base_os.count(package) > 0);
 }
 
+std::vector<RepoInfo> AbpmService::get_repositories() {
+    std::vector<RepoInfo> repos;
+
+    // 1. Tenter d'interroger la CLI abpm repo si implémentée
+    std::string stdout_data;
+    int status = 0;
+    try {
+        Glib::spawn_command_line_sync("abpm repo list --json", &stdout_data, nullptr, &status);
+        if (status == 0 && !stdout_data.empty() && stdout_data.find('[') != std::string::npos) {
+            std::regex block_regex(R"raw(\{[^{}]+\})raw");
+            auto it = std::sregex_iterator(stdout_data.begin(), stdout_data.end(), block_regex);
+            auto end = std::sregex_iterator();
+            for (; it != end; ++it) {
+                std::string block = it->str();
+                RepoInfo r;
+                r.id = extract_json_field(block, "id");
+                r.name = extract_json_field(block, "name");
+                r.type = extract_json_field(block, "type");
+                r.url = extract_json_field(block, "url");
+                r.enabled = (block.find("\"enabled\":true") != std::string::npos ||
+                             block.find("\"enabled\": true") != std::string::npos);
+                r.is_protected = (block.find("\"is_protected\":true") != std::string::npos ||
+                                  block.find("\"is_protected\": true") != std::string::npos);
+                r.is_testing = (block.find("\"is_testing\":true") != std::string::npos ||
+                                block.find("\"is_testing\": true") != std::string::npos ||
+                                r.id.find("testing") != std::string::npos ||
+                                r.id.find("caution") != std::string::npos);
+
+                // Masquer les dépôts de debug et de code source
+                if (r.id.ends_with("-debuginfo") || r.id.ends_with("-source") ||
+                    r.name.ends_with("- Debug") || r.name.ends_with("- Source") ||
+                    r.name.ends_with("Debug") || r.name.ends_with("Source")) {
+                    continue;
+                }
+
+                if (!r.id.empty()) {
+                    repos.push_back(r);
+                }
+            }
+            if (!repos.empty()) return repos;
+        }
+    } catch (...) {}
+
+    // 2. Fallback natif pour les dépôts RPM (/etc/yum.repos.d/)
+    std::string repos_dir = "/etc/yum.repos.d";
+    if (std::filesystem::exists(repos_dir)) {
+        // Détection de l'architecture courante de la machine
+        std::string current_arch = "x86_64";
+        #if defined(__aarch64__)
+        current_arch = "aarch64";
+        #elif defined(__arm__)
+        current_arch = "arm";
+        #elif defined(__x86_64__)
+        current_arch = "x86_64";
+        #elif defined(__i386__)
+        current_arch = "i386";
+        #endif
+
+        const std::vector<std::string> other_archs = {
+            "aarch64", "armhfp", "armv7hl", "i686", "i386", "s390x", "ppc64le", "x86_64"
+        };
+
+        std::unordered_set<std::string> seen_ids;
+
+        try {
+            for (const auto& entry : std::filesystem::directory_iterator(repos_dir)) {
+                if (!entry.is_regular_file() || entry.path().extension() != ".repo") continue;
+
+                std::ifstream file(entry.path());
+                if (!file.is_open()) continue;
+
+                std::string line;
+                RepoInfo cur_repo;
+                bool has_repo = false;
+
+                auto validate_and_push = [&](RepoInfo r) {
+                    if (r.id.empty()) return;
+
+                    // 1. Masquer les dépôts de debug et de code source
+                    if (r.id.ends_with("-debuginfo") || r.id.ends_with("-source") ||
+                        r.name.ends_with("- Debug") || r.name.ends_with("- Source") ||
+                        r.name.ends_with("Debug") || r.name.ends_with("Source")) {
+                        return;
+                    }
+
+                    // 2. Détecter si c'est un dépôt de test
+                    std::string lower_id = r.id;
+                    std::string lower_name = r.name;
+                    for (auto& c : lower_id) c = std::tolower(static_cast<unsigned char>(c));
+                    for (auto& c : lower_name) c = std::tolower(static_cast<unsigned char>(c));
+
+                    if (lower_id.find("testing") != std::string::npos ||
+                        lower_id.find("caution") != std::string::npos ||
+                        lower_name.find("test") != std::string::npos) {
+                        r.is_testing = true;
+                    }
+
+                    // 3. Vérifier la compatibilité d'architecture
+                    std::string lower_url = r.url;
+                    for (auto& c : lower_url) c = std::tolower(static_cast<unsigned char>(c));
+
+                    for (const auto& arch : other_archs) {
+                        if (arch != current_arch) {
+                            if (lower_id.find(arch) != std::string::npos ||
+                                lower_url.find(arch) != std::string::npos) {
+                                return; // Architecture incompatible ignorée
+                            }
+                        }
+                    }
+
+                    // 4. Éviter les doublons d'identifiants
+                    if (seen_ids.insert(r.id).second) {
+                        repos.push_back(r);
+                    }
+                };
+
+                while (std::getline(file, line)) {
+                    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+                    while (!line.empty() && line.front() == ' ') line.erase(line.begin());
+
+                    if (line.empty() || line[0] == '#') continue;
+
+                    if (line.front() == '[' && line.back() == ']') {
+                        if (has_repo && !cur_repo.id.empty()) {
+                            validate_and_push(cur_repo);
+                        }
+                        cur_repo = RepoInfo();
+                        cur_repo.id = line.substr(1, line.size() - 2);
+                        cur_repo.name = cur_repo.id;
+                        cur_repo.type = "rpm";
+                        cur_repo.enabled = true; // Par défaut actif si absent
+                        has_repo = true;
+                    } else if (has_repo) {
+                        auto eq = line.find('=');
+                        if (eq != std::string::npos) {
+                            std::string k = line.substr(0, eq);
+                            std::string v = line.substr(eq + 1);
+                            while (!k.empty() && k.back() == ' ') k.pop_back();
+                            while (!v.empty() && v.front() == ' ') v.erase(v.begin());
+
+                            if (k == "name") cur_repo.name = v;
+                            else if (k == "enabled") cur_repo.enabled = (v == "1");
+                            else if (k == "baseurl" || k == "metalink") cur_repo.url = v;
+                        }
+                    }
+                }
+                if (has_repo && !cur_repo.id.empty()) {
+                    validate_and_push(cur_repo);
+                }
+            }
+        } catch (...) {}
+    }
+
+    // 3. Fallback natif pour Flatpak
+    try {
+        std::string flatpak_out;
+        int fp_status = 0;
+        Glib::spawn_command_line_sync("flatpak remotes -d", &flatpak_out, nullptr, &fp_status);
+        if (fp_status == 0 && !flatpak_out.empty()) {
+            std::istringstream stream(flatpak_out);
+            std::string line;
+            bool first = true;
+            while (std::getline(stream, line)) {
+                if (first) { first = false; continue; } // Ignorer l'en-tête
+                if (line.empty()) continue;
+                std::istringstream liness(line);
+                std::string name, title, url;
+                liness >> name >> title >> url;
+                if (!name.empty()) {
+                    RepoInfo r;
+                    r.id = name;
+                    r.name = (title.empty() || title == "-") ? name : title;
+                    r.url = (url.empty() || url == "-") ? "" : url;
+                    r.type = "flatpak";
+                    r.enabled = true;
+                    r.is_protected = true; // Tous les remotes Flatpak sont protégés
+                    repos.push_back(r);
+                }
+            }
+        }
+    } catch (...) {}
+
+    // Définir la protection sur les dépôts protégés (Fedora, Arrera Blue COPR, Flatpak)
+    for (auto& r : repos) {
+        std::string lower = r.id;
+        for (auto& c : lower) c = std::tolower(static_cast<unsigned char>(c));
+
+        if (r.type == "flatpak" ||
+            lower.find("fedora") != std::string::npos ||
+            lower.find("copr-arrera-blue") != std::string::npos ||
+            lower.find("arrera-blue") != std::string::npos ||
+            lower.find("arrera") != std::string::npos) {
+            r.is_protected = true;
+        }
+    }
+
+    return repos;
+}
+
+bool AbpmService::set_repo_enabled(const std::string& repo_id, const std::string& type, bool enabled) {
+    if (type == "flatpak") {
+        return false; // Les remotes Flatpak sont protégés
+    }
+
+    // Protection des dépôts système clés
+    std::string lower = repo_id;
+    for (auto& c : lower) c = std::tolower(static_cast<unsigned char>(c));
+    if (lower.find("fedora") != std::string::npos ||
+        lower.find("copr-arrera-blue") != std::string::npos ||
+        lower.find("arrera-blue") != std::string::npos ||
+        lower.find("arrera") != std::string::npos) {
+        return false;
+    }
+
+    std::string action = enabled ? "enable" : "disable";
+
+    // 1. Tenter via abpm repo
+    std::string cmd = "pkexec abpm repo " + action + " \"" + repo_id + "\"";
+    int status = 0;
+    try {
+        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &status);
+        if (status == 0) return true;
+    } catch (...) {}
+
+    // 2. Fallback natif via dnf config-manager
+    cmd = "pkexec dnf config-manager " + action + " \"" + repo_id + "\"";
+    try {
+        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &status);
+        return (status == 0);
+    } catch (...) {
+        return false;
+    }
+}
+
+bool AbpmService::add_rpm_repo(const std::string& repo_url_or_path) {
+    if (repo_url_or_path.empty()) return false;
+
+    // 1. Tenter via abpm repo add
+    std::string cmd = "pkexec abpm repo add \"" + repo_url_or_path + "\"";
+    int status = 0;
+    try {
+        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &status);
+        if (status == 0) return true;
+    } catch (...) {}
+
+    // 2. Fallback natif via dnf config-manager
+    cmd = "pkexec dnf config-manager addrepo --from-repofile=\"" + repo_url_or_path + "\" --overwrite";
+    try {
+        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &status);
+        return (status == 0);
+    } catch (...) {
+        return false;
+    }
+}
+
+bool AbpmService::get_auto_update_enabled() {
+    // 1. Interroger la configuration abpm
+    std::string out;
+    int st = 0;
+    try {
+        Glib::spawn_command_line_sync("abpm config get auto-update", &out, nullptr, &st);
+        if (st == 0 && !out.empty()) {
+            if (out.find("false") != std::string::npos) return false;
+            if (out.find("true") != std::string::npos) return true;
+        }
+    } catch (...) {}
+
+    // 2. Repli vers le fichier local de paramètres
+    const char* home = std::getenv("HOME");
+    if (!home) return true;
+
+    std::string config_path = std::string(home) + "/.config/blue-hub/settings.json";
+    if (!std::filesystem::exists(config_path)) {
+        return true; // Activé par défaut
+    }
+
+    try {
+        std::ifstream file(config_path);
+        std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        if (content.find("\"auto_update\": false") != std::string::npos ||
+            content.find("\"auto_update\":false") != std::string::npos) {
+            return false;
+        }
+    } catch (...) {}
+    return true;
+}
+
+void AbpmService::set_auto_update_enabled(bool enabled) {
+    const char* home = std::getenv("HOME");
+    if (!home) return;
+
+    std::string dir = std::string(home) + "/.config/blue-hub";
+    try {
+        std::filesystem::create_directories(dir);
+        std::string config_path = dir + "/settings.json";
+        std::ofstream file(config_path);
+        file << "{\n  \"auto_update\": " << (enabled ? "true" : "false") << "\n}\n";
+    } catch (...) {}
+
+    // Notification éventuelle à abpm si supporté
+    std::string cmd = "abpm config set auto-update " + std::string(enabled ? "true" : "false") + " >/dev/null 2>&1 &";
+    system(cmd.c_str());
+}
+
 } // namespace bluehub::core

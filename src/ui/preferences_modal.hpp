@@ -1,0 +1,68 @@
+#pragma once
+
+#include <gtkmm.h>
+#include <string>
+#include <vector>
+#include <mutex>
+#include <thread>
+#include "core/abpm_service.hpp"
+
+namespace bluehub::ui {
+
+class PreferencesModal : public Gtk::Window {
+public:
+    explicit PreferencesModal(Gtk::Window& parent);
+    void show_preferences();
+
+private:
+    void reload_data();
+    void on_data_loaded();
+    void on_add_repo_clicked();
+    Gtk::Box* create_repo_card(const core::RepoInfo& repo);
+
+    Gtk::Box m_root_box{Gtk::Orientation::VERTICAL, 14};
+    Gtk::ScrolledWindow m_scrolled_window;
+    Gtk::Box m_content_box{Gtk::Orientation::VERTICAL, 18};
+
+    // Barre supérieure avec bouton fermer
+    Gtk::Box m_top_bar{Gtk::Orientation::HORIZONTAL};
+    Gtk::Button m_btn_close;
+
+    // En-tête de la modale
+    Gtk::Box m_header_box{Gtk::Orientation::VERTICAL, 4};
+    Gtk::Label m_title_label{"Préférences"};
+    Gtk::Label m_subtitle_label{"Paramètres de maintenance et dépôts logiciels de votre système"};
+
+    // Section 1 : Mises à jour automatiques
+    Gtk::Box m_auto_update_section{Gtk::Orientation::VERTICAL, 8};
+    Gtk::Label m_auto_update_title{"Mises à jour du système"};
+    Gtk::Box m_auto_update_card{Gtk::Orientation::HORIZONTAL, 14};
+    Gtk::Switch m_switch_auto_update;
+
+    // Section 2 : Dépôts système de base (Protégés)
+    Gtk::Box m_protected_section{Gtk::Orientation::VERTICAL, 8};
+    Gtk::Label m_protected_title{"Dépôts système de base (Protégés)"};
+    Gtk::Label m_protected_subtitle{"Ces dépôts constituent le socle d'Arrera Blue OS et ne peuvent pas être désactivés."};
+    Gtk::Grid m_protected_grid;
+
+    // Section 3 : Dépôts logiciels additionnels / tiers
+    Gtk::Box m_repos_section{Gtk::Orientation::VERTICAL, 10};
+    Gtk::Box m_repos_header_row{Gtk::Orientation::HORIZONTAL, 12};
+    Gtk::Label m_repos_title{"Dépôts logiciels tiers"};
+    Gtk::Button m_btn_add_repo{"Ajouter un dépôt RPM"};
+    Gtk::Grid m_repos_grid;
+
+    // Section 4 : Dépôts de test (placés tout en bas)
+    Gtk::Box m_testing_section{Gtk::Orientation::VERTICAL, 10};
+    Gtk::Label m_testing_title{"Dépôts de test et expérimentaux"};
+    Gtk::Label m_testing_warning{"Attention : Ces dépôts contiennent des paquets en phase de test pouvant compromettre la stabilité de votre système."};
+    Gtk::Grid m_testing_grid;
+
+    std::vector<core::RepoInfo> m_repos;
+    std::mutex m_mutex;
+    Glib::Dispatcher m_dispatcher;
+    std::thread m_load_thread;
+    bool m_is_updating_ui{false};
+};
+
+} // namespace bluehub::ui

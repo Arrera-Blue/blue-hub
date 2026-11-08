@@ -1,0 +1,424 @@
+#include "preferences_modal.hpp"
+#include <filesystem>
+#include <algorithm>
+
+namespace bluehub::ui {
+
+PreferencesModal::PreferencesModal(Gtk::Window& parent) {
+    set_transient_for(parent);
+    set_modal(true);
+    set_default_size(840, 680);
+    set_resizable(false);
+    set_decorated(false);
+
+    add_css_class("app-details-window");
+    m_root_box.add_css_class("app-details-modal");
+
+    // 1. Bouton fermer [✕]
+    m_top_bar.set_margin_start(24);
+    m_top_bar.set_margin_end(24);
+    m_top_bar.set_margin_top(18);
+    m_btn_close.set_halign(Gtk::Align::START);
+    m_btn_close.set_icon_name("window-close-symbolic");
+    m_btn_close.add_css_class("modal-close-btn");
+    m_btn_close.set_cursor("pointer");
+    m_btn_close.signal_clicked().connect([this]() { hide(); });
+    m_top_bar.append(m_btn_close);
+    m_root_box.append(m_top_bar);
+
+    // 2. En-tête
+    m_header_box.set_margin_start(24);
+    m_header_box.set_margin_end(24);
+    m_header_box.set_margin_bottom(10);
+
+    m_title_label.add_css_class("pref-modal-title");
+    m_title_label.set_halign(Gtk::Align::START);
+
+    m_subtitle_label.add_css_class("pref-modal-subtitle");
+    m_subtitle_label.set_halign(Gtk::Align::START);
+
+    m_header_box.append(m_title_label);
+    m_header_box.append(m_subtitle_label);
+    m_root_box.append(m_header_box);
+
+    // 3. Contenu défilable
+    m_content_box.set_margin_start(24);
+    m_content_box.set_margin_end(32);
+    m_content_box.set_margin_bottom(24);
+
+    // Section Mises à jour automatiques
+    m_auto_update_title.add_css_class("pref-section-title");
+    m_auto_update_title.set_halign(Gtk::Align::START);
+    m_auto_update_section.append(m_auto_update_title);
+
+    m_auto_update_card.add_css_class("app-card");
+    m_auto_update_card.add_css_class("pref-card");
+
+    auto update_icon = Gtk::make_managed<Gtk::Image>();
+    update_icon->set_from_icon_name("software-update-available-symbolic");
+    update_icon->set_pixel_size(36);
+    update_icon->set_valign(Gtk::Align::CENTER);
+    m_auto_update_card.append(*update_icon);
+
+    auto update_text_box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 2);
+    update_text_box->set_hexpand(true);
+    update_text_box->set_valign(Gtk::Align::CENTER);
+
+    auto update_lbl = Gtk::make_managed<Gtk::Label>("Mises à jour automatiques");
+    update_lbl->add_css_class("pref-card-title");
+    update_lbl->set_halign(Gtk::Align::START);
+
+    auto update_desc = Gtk::make_managed<Gtk::Label>("Rechercher et appliquer automatiquement les correctifs et nouvelles versions en arrière-plan.");
+    update_desc->add_css_class("pref-card-subtitle");
+    update_desc->set_halign(Gtk::Align::START);
+    update_desc->set_wrap(true);
+
+    update_text_box->append(*update_lbl);
+    update_text_box->append(*update_desc);
+    m_auto_update_card.append(*update_text_box);
+
+    m_switch_auto_update.set_valign(Gtk::Align::CENTER);
+    m_switch_auto_update.set_cursor("pointer");
+    m_switch_auto_update.set_active(core::AbpmService::get_auto_update_enabled());
+    m_switch_auto_update.property_active().signal_changed().connect([this]() {
+        if (!m_is_updating_ui) {
+            core::AbpmService::set_auto_update_enabled(m_switch_auto_update.get_active());
+        }
+    });
+    m_auto_update_card.append(m_switch_auto_update);
+    m_auto_update_section.append(m_auto_update_card);
+            m_content_box.append(m_auto_update_section);
+
+    // Section 2 : Dépôts logiciels tiers (placée en premier)
+    m_repos_header_row.set_margin_top(14);
+    m_repos_title.add_css_class("pref-section-title");
+    m_repos_title.set_halign(Gtk::Align::START);
+    m_repos_title.set_hexpand(true);
+
+    m_btn_add_repo.add_css_class("btn-add-repo");
+    m_btn_add_repo.set_cursor("pointer");
+    m_btn_add_repo.set_valign(Gtk::Align::CENTER);
+    m_btn_add_repo.signal_clicked().connect(sigc::mem_fun(*this, &PreferencesModal::on_add_repo_clicked));
+
+    m_repos_header_row.append(m_repos_title);
+    m_repos_header_row.append(m_btn_add_repo);
+    m_repos_section.append(m_repos_header_row);
+
+    m_repos_grid.set_column_spacing(12);
+    m_repos_grid.set_row_spacing(12);
+    m_repos_grid.set_column_homogeneous(true);
+    m_repos_section.append(m_repos_grid);
+    m_content_box.append(m_repos_section);
+
+    // Section 3 : Dépôts système de base (Protégés)
+    m_protected_section.set_margin_top(16);
+    m_protected_title.add_css_class("pref-section-title");
+    m_protected_title.set_halign(Gtk::Align::START);
+
+    m_protected_subtitle.add_css_class("pref-section-subtitle");
+    m_protected_subtitle.set_halign(Gtk::Align::START);
+    m_protected_subtitle.set_wrap(true);
+
+    m_protected_grid.set_column_spacing(12);
+    m_protected_grid.set_row_spacing(12);
+    m_protected_grid.set_column_homogeneous(true);
+
+    m_protected_section.append(m_protected_title);
+    m_protected_section.append(m_protected_subtitle);
+    m_protected_section.append(m_protected_grid);
+    m_content_box.append(m_protected_section);
+
+    // Section 4 : Dépôts de test (placés tout en bas)
+    m_testing_section.set_margin_top(16);
+
+    // Section 4 : Dépôts de test (placés tout en bas)
+    m_testing_section.set_margin_top(16);
+    m_testing_title.add_css_class("pref-section-title");
+    m_testing_title.set_halign(Gtk::Align::START);
+
+    m_testing_warning.add_css_class("pref-warning-banner");
+    m_testing_warning.set_halign(Gtk::Align::FILL);
+    m_testing_warning.set_wrap(true);
+
+    m_testing_grid.set_column_spacing(12);
+    m_testing_grid.set_row_spacing(12);
+    m_testing_grid.set_column_homogeneous(true);
+
+    m_testing_section.append(m_testing_title);
+    m_testing_section.append(m_testing_warning);
+    m_testing_section.append(m_testing_grid);
+    m_content_box.append(m_testing_section);
+
+    m_scrolled_window.set_policy(Gtk::PolicyType::NEVER, Gtk::PolicyType::AUTOMATIC);
+    m_scrolled_window.set_vexpand(true);
+    m_scrolled_window.set_child(m_content_box);
+    m_root_box.append(m_scrolled_window);
+
+    set_child(m_root_box);
+
+    m_dispatcher.connect(sigc::mem_fun(*this, &PreferencesModal::on_data_loaded));
+}
+
+void PreferencesModal::show_preferences() {
+    m_is_updating_ui = true;
+    m_switch_auto_update.set_active(core::AbpmService::get_auto_update_enabled());
+    m_is_updating_ui = false;
+    reload_data();
+    present();
+}
+
+void PreferencesModal::reload_data() {
+    if (m_load_thread.joinable()) {
+        m_load_thread.detach();
+    }
+    m_load_thread = std::thread([this]() {
+        auto list = core::AbpmService::get_repositories();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_repos = std::move(list);
+        }
+        m_dispatcher.emit();
+    });
+}
+
+void PreferencesModal::on_data_loaded() {
+    std::vector<core::RepoInfo> list;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        list = m_repos;
+    }
+
+    // Vider les grilles
+    while (auto child = m_protected_grid.get_first_child()) {
+        m_protected_grid.remove(*child);
+    }
+    while (auto child = m_repos_grid.get_first_child()) {
+        m_repos_grid.remove(*child);
+    }
+    while (auto child = m_testing_grid.get_first_child()) {
+        m_testing_grid.remove(*child);
+    }
+
+    std::vector<core::RepoInfo> protected_repos;
+    std::vector<core::RepoInfo> normal_repos;
+    std::vector<core::RepoInfo> testing_repos;
+
+    for (const auto& repo : list) {
+        if (repo.is_protected) {
+            protected_repos.push_back(repo);
+        } else if (repo.is_testing) {
+            testing_repos.push_back(repo);
+        } else {
+            normal_repos.push_back(repo);
+        }
+    }
+
+    // 1. Dépôts système protégés
+    int prot_idx = 0;
+    for (const auto& repo : protected_repos) {
+        auto card = create_repo_card(repo);
+        m_protected_grid.attach(*card, prot_idx % 2, prot_idx / 2);
+        prot_idx++;
+    }
+    m_protected_section.set_visible(!protected_repos.empty());
+
+    // 2. Dépôts tiers modifiables
+    int norm_idx = 0;
+    for (const auto& repo : normal_repos) {
+        auto card = create_repo_card(repo);
+        m_repos_grid.attach(*card, norm_idx % 2, norm_idx / 2);
+        norm_idx++;
+    }
+
+    // 3. Dépôts de test
+    int test_idx = 0;
+    for (const auto& repo : testing_repos) {
+        auto card = create_repo_card(repo);
+        m_testing_grid.attach(*card, test_idx % 2, test_idx / 2);
+        test_idx++;
+    }
+    m_testing_section.set_visible(!testing_repos.empty());
+}
+
+Gtk::Box* PreferencesModal::create_repo_card(const core::RepoInfo& repo) {
+    auto card = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 12);
+    card->add_css_class("app-card");
+    card->add_css_class("pref-card");
+
+    // 1. Icône du dépôt
+    auto icon_img = Gtk::make_managed<Gtk::Image>();
+    icon_img->set_pixel_size(36);
+    icon_img->set_valign(Gtk::Align::CENTER);
+
+    std::string lower = repo.id;
+    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+
+    if (repo.type == "flatpak") {
+        icon_img->set_from_icon_name("software-properties-symbolic");
+    } else if (lower.find("copr-arrera-blue") != std::string::npos || lower.find("arrera") != std::string::npos) {
+        icon_img->set_from_icon_name("blue-hub");
+    } else {
+        icon_img->set_from_icon_name("package-x-generic");
+    }
+    card->append(*icon_img);
+
+    // 2. Nom, URL et Badges
+    auto text_box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 4);
+    text_box->set_hexpand(true);
+    text_box->set_valign(Gtk::Align::CENTER);
+
+    auto name_lbl = Gtk::make_managed<Gtk::Label>(repo.name);
+    name_lbl->add_css_class("pref-card-title");
+    name_lbl->set_halign(Gtk::Align::START);
+    name_lbl->set_ellipsize(Pango::EllipsizeMode::END);
+    text_box->append(*name_lbl);
+
+    auto badges_box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 6);
+
+    auto badge_type = Gtk::make_managed<Gtk::Label>(repo.type == "flatpak" ? "FLATPAK" : "RPM");
+    badge_type->add_css_class("badge-source");
+    badge_type->add_css_class(repo.type == "flatpak" ? "badge-flatpak" : "badge-dnf");
+    badges_box->append(*badge_type);
+
+    if (repo.is_protected) {
+        auto badge_prot = Gtk::make_managed<Gtk::Label>("PROTÉGÉ");
+        badge_prot->add_css_class("badge-protected");
+        badges_box->append(*badge_prot);
+    }
+
+    if (repo.is_testing) {
+        auto badge_test = Gtk::make_managed<Gtk::Label>("TEST");
+        badge_test->add_css_class("badge-testing");
+        badges_box->append(*badge_test);
+    }
+    text_box->append(*badges_box);
+
+    if (!repo.url.empty()) {
+        auto url_lbl = Gtk::make_managed<Gtk::Label>(repo.url);
+        url_lbl->add_css_class("pref-card-subtitle");
+        url_lbl->set_halign(Gtk::Align::START);
+        url_lbl->set_ellipsize(Pango::EllipsizeMode::END);
+        text_box->append(*url_lbl);
+    }
+
+    card->append(*text_box);
+
+    // 3. Interrupteur d'activation / désactivation
+    auto sw = Gtk::make_managed<Gtk::Switch>();
+    sw->set_valign(Gtk::Align::CENTER);
+
+    if (repo.is_protected) {
+        sw->set_active(true);
+        sw->set_sensitive(false);
+        sw->set_tooltip_text("Ce dépôt système fait partie du socle d'Arrera Blue OS et ne peut pas être désactivé.");
+    } else {
+        sw->set_cursor("pointer");
+        sw->set_active(repo.enabled);
+        std::string repo_id = repo.id;
+        std::string repo_type = repo.type;
+        bool is_testing = repo.is_testing;
+
+        sw->property_active().signal_changed().connect([this, sw, repo_id, repo_type, is_testing]() {
+            if (m_is_updating_ui) return;
+            bool target_state = sw->get_active();
+
+            if (target_state && is_testing) {
+                // Avertissement de sécurité avant d'activer un dépôt de test
+                auto dialog = Gtk::AlertDialog::create("Activer le dépôt de test ?");
+                dialog->set_detail("Attention : Les dépôts de test contiennent des logiciels expérimentaux non stabilisés.\n"
+                                   "Leur activation peut introduire des régressions ou compromettre la stabilité du système.\n\n"
+                                   "Souhaitez-vous vraiment l'activer ?");
+                dialog->set_buttons({"Annuler", "Activer malgré les risques"});
+                dialog->set_cancel_button(0);
+                dialog->set_default_button(0);
+
+                dialog->choose(*this, [this, sw, repo_id, repo_type, dialog](const Glib::RefPtr<Gio::AsyncResult>& res) {
+                    try {
+                        int btn = dialog->choose_finish(res);
+                        if (btn == 1) { // Confirmé
+                            std::thread([this, repo_id, repo_type]() {
+                                core::AbpmService::set_repo_enabled(repo_id, repo_type, true);
+                            }).detach();
+                        } else { // Annulé
+                            m_is_updating_ui = true;
+                            sw->set_active(false);
+                            m_is_updating_ui = false;
+                        }
+                    } catch (...) {
+                        m_is_updating_ui = true;
+                        sw->set_active(false);
+                        m_is_updating_ui = false;
+                    }
+                });
+            } else {
+                std::thread([this, repo_id, repo_type, target_state]() {
+                    core::AbpmService::set_repo_enabled(repo_id, repo_type, target_state);
+                }).detach();
+            }
+        });
+    }
+
+    card->append(*sw);
+    return card;
+}
+
+void PreferencesModal::on_add_repo_clicked() {
+    auto dialog = new Gtk::Window();
+    dialog->set_transient_for(*this);
+    dialog->set_modal(true);
+    dialog->set_title("Ajouter un dépôt RPM");
+    dialog->set_default_size(480, 240);
+    dialog->set_resizable(false);
+
+    auto root = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 16);
+    root->set_margin(24);
+
+    auto title = Gtk::make_managed<Gtk::Label>("Ajouter un nouveau dépôt RPM");
+    title->add_css_class("title-4");
+    title->set_halign(Gtk::Align::START);
+    root->append(*title);
+
+    auto subtitle = Gtk::make_managed<Gtk::Label>("Entrez l'URL du fichier .repo ou son chemin sur votre système :");
+    subtitle->add_css_class("dim-label");
+    subtitle->set_halign(Gtk::Align::START);
+    subtitle->set_wrap(true);
+    root->append(*subtitle);
+
+    auto entry = Gtk::make_managed<Gtk::Entry>();
+    entry->set_placeholder_text("https://example.com/fedora/mon-depot.repo");
+    root->append(*entry);
+
+    auto btn_box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 12);
+    btn_box->set_halign(Gtk::Align::END);
+
+    auto btn_cancel = Gtk::make_managed<Gtk::Button>("Annuler");
+    btn_cancel->add_css_class("pill");
+    btn_cancel->signal_clicked().connect([dialog]() {
+        dialog->close();
+        delete dialog;
+    });
+
+    auto btn_confirm = Gtk::make_managed<Gtk::Button>("Ajouter le dépôt");
+    btn_confirm->add_css_class("pill");
+    btn_confirm->add_css_class("suggested-action");
+    btn_confirm->signal_clicked().connect([this, dialog, entry]() {
+        std::string val = entry->get_text();
+        if (!val.empty()) {
+            std::thread([this, val]() {
+                core::AbpmService::add_rpm_repo(val);
+                reload_data();
+            }).detach();
+        }
+        dialog->close();
+        delete dialog;
+    });
+
+    btn_box->append(*btn_cancel);
+    btn_box->append(*btn_confirm);
+    root->append(*btn_box);
+
+    dialog->set_child(*root);
+    dialog->present();
+}
+
+} // namespace bluehub::ui
