@@ -840,32 +840,84 @@ bool AbpmService::is_current_user_admin() {
     return check_group("wheel") || check_group("sudo") || check_group("admin");
 }
 
-bool AbpmService::is_base_os_utility(const std::string& id, const std::string& package) {
-    static const std::unordered_set<std::string> s_base_os = {
-        "org.gnome.Settings", "arrera-gnome-control-center",
-        "org.gnome.Nautilus", "nautilus",
-        "org.gnome.Ptyxis", "ptyxis",
-        "org.gnome.Terminal",
-        "org.gnome.DiskUtility", "gnome-disk-utility",
-        "org.gnome.Extensions", "gnome-extensions-app",
-        "org.gnome.Tour", "gnome-tour",
-        "org.gnome.baobab", "baobab",
-        "org.gnome.Characters", "gnome-characters",
-        "org.gnome.SimpleScan", "simple-scan",
-        "org.gnome.clocks", "gnome-clocks",
-        "org.gnome.Weather", "gnome-weather",
-        "org.gnome.TextEditor", "gnome-text-editor",
-        "org.gnome.Loupe", "loupe",
-        "org.gnome.Evince", "evince",
-        "org.gnome.SoundRecorder", "gnome-sound-recorder",
-        "org.gnome.GPaste.Ui", "gpaste-ui"
+namespace {
+
+const std::unordered_set<std::string>& load_base_os_utilities() {
+    static std::unordered_set<std::string> s_base_os;
+    static bool s_loaded = false;
+    static std::mutex s_mutex;
+
+    std::lock_guard<std::mutex> lock(s_mutex);
+    if (s_loaded) return s_base_os;
+
+    const std::vector<std::string> candidate_paths = {
+        "/etc/blue-hub/os_utilities.conf",
+        "/usr/share/blue-hub/os_utilities.conf",
+        "data/os_utilities.conf"
     };
+
+    bool file_found = false;
+    for (const auto& path : candidate_paths) {
+        if (std::filesystem::exists(path)) {
+            std::ifstream file(path);
+            if (file.is_open()) {
+                std::string line;
+                while (std::getline(file, line)) {
+                    // Nettoyer les espaces de début et de fin
+                    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.front()))) {
+                        line.erase(line.begin());
+                    }
+                    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) {
+                        line.pop_back();
+                    }
+                    // Ignorer les lignes vides et les commentaires
+                    if (line.empty() || line[0] == '#') continue;
+
+                    s_base_os.insert(line);
+                }
+                file_found = true;
+                break;
+            }
+        }
+    }
+
+    // Fallback par défaut si le fichier de configuration est absent
+    if (!file_found || s_base_os.empty()) {
+        s_base_os = {
+            "org.gnome.Settings", "arrera-gnome-control-center",
+            "org.gnome.Nautilus", "nautilus",
+            "org.gnome.Ptyxis", "ptyxis",
+            "org.gnome.Terminal",
+            "org.gnome.DiskUtility", "gnome-disk-utility",
+            "org.gnome.Extensions", "gnome-extensions-app",
+            "org.gnome.Tour", "gnome-tour",
+            "org.gnome.baobab", "baobab",
+            "org.gnome.Characters", "gnome-characters",
+            "org.gnome.SimpleScan", "simple-scan",
+            "org.gnome.clocks", "gnome-clocks",
+            "org.gnome.Weather", "gnome-weather",
+            "org.gnome.TextEditor", "gnome-text-editor",
+            "org.gnome.Loupe", "loupe",
+            "org.gnome.Evince", "evince",
+            "org.gnome.SoundRecorder", "gnome-sound-recorder",
+            "org.gnome.GPaste.Ui", "gpaste-ui"
+        };
+    }
+
+    s_loaded = true;
+    return s_base_os;
+}
+
+} // namespace anonyme
+
+bool AbpmService::is_base_os_utility(const std::string& id, const std::string& package) {
+    const auto& base_os = load_base_os_utilities();
 
     std::string clean_id = id;
     if (clean_id.size() > 8 && clean_id.rfind(".desktop") == clean_id.size() - 8) {
         clean_id.resize(clean_id.size() - 8);
     }
-    return s_base_os.count(id) > 0 || s_base_os.count(clean_id) > 0 || (!package.empty() && s_base_os.count(package) > 0);
+    return base_os.count(id) > 0 || base_os.count(clean_id) > 0 || (!package.empty() && base_os.count(package) > 0);
 }
 
 } // namespace bluehub::core
