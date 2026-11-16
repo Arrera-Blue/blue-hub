@@ -158,6 +158,7 @@ DiscoverPage::DiscoverPage() {
     load_flathub_trending_async();
 
     m_apps_dispatcher.connect(sigc::mem_fun(*this, &DiscoverPage::on_discover_apps_loaded));
+    m_search_dispatcher.connect(sigc::mem_fun(*this, &DiscoverPage::on_search_results_loaded));
     load_discover_apps_async();
 }
 
@@ -167,6 +168,9 @@ DiscoverPage::~DiscoverPage() {
     }
     if (m_apps_thread.joinable()) {
         m_apps_thread.join();
+    }
+    if (m_search_thread.joinable()) {
+        m_search_thread.join();
     }
 }
 
@@ -188,7 +192,7 @@ void DiscoverPage::load_flathub_trending_async() {
 }
 
 void DiscoverPage::load_discover_apps_async() {
-    if (m_is_loading_apps || !m_has_more_apps) {
+    if (m_is_loading_apps || !m_has_more_apps || m_is_search_mode) {
         return;
     }
     m_is_loading_apps = true;
@@ -220,10 +224,13 @@ void DiscoverPage::on_discover_apps_loaded() {
     }
 
     for (const auto& app : m_incoming_apps) {
-        auto card = create_app_card(app);
-        int col = m_loaded_apps_count % 5;
-        int row = m_loaded_apps_count / 5;
-        m_apps_grid.attach(*card, col, row);
+        m_all_discover_apps.push_back(app);
+        if (!m_is_search_mode) {
+            auto card = create_app_card(app);
+            int col = m_loaded_apps_count % 5;
+            int row = m_loaded_apps_count / 5;
+            m_apps_grid.attach(*card, col, row);
+        }
         m_loaded_apps_count++;
     }
 
@@ -231,8 +238,99 @@ void DiscoverPage::on_discover_apps_loaded() {
 
     // Si après le premier lot l'écran n'est pas encore rempli, charger la suite automatiquement
     auto vadj = m_scrolled_window.get_vadjustment();
-    if (vadj->get_upper() <= vadj->get_page_size() && m_has_more_apps && m_loaded_apps_count < 10) {
+    if (vadj->get_upper() <= vadj->get_page_size() && m_has_more_apps && m_loaded_apps_count < 10 && !m_is_search_mode) {
         load_discover_apps_async();
+    }
+}
+
+void DiscoverPage::perform_search(const std::string& query) {
+    if (query.empty()) {
+        clear_search();
+        return;
+    }
+
+    m_is_search_mode = true;
+    m_search_query = query;
+
+    m_carousel_container.set_visible(false);
+    m_categories_grid.set_visible(false);
+    m_btn_load_more.set_visible(false);
+
+    m_apps_section_title.set_label("Recherche de « " + query + " » dans abpm...");
+
+    while (auto child = m_apps_grid.get_first_child()) {
+        m_apps_grid.remove(*child);
+    }
+
+    if (m_search_thread.joinable()) {
+        m_search_thread.join();
+    }
+
+    m_search_thread = std::thread([this, query]() {
+        auto results = core::AbpmService::search_apps(query);
+        {
+            std::lock_guard<std::mutex> lock(m_search_mutex);
+            m_search_results = std::move(results);
+        }
+        m_search_dispatcher.emit();
+    });
+}
+
+void DiscoverPage::on_search_results_loaded() {
+    if (m_search_thread.joinable()) {
+        m_search_thread.join();
+    }
+
+    if (!m_is_search_mode) return;
+
+    std::vector<core::DiscoverApp> results;
+    {
+        std::lock_guard<std::mutex> lock(m_search_mutex);
+        results = m_search_results;
+    }
+
+    while (auto child = m_apps_grid.get_first_child()) {
+        m_apps_grid.remove(*child);
+    }
+
+    if (results.empty()) {
+        m_apps_section_title.set_label("Aucun résultat trouvé pour « " + m_search_query + " »");
+        return;
+    }
+
+    m_apps_section_title.set_label("Résultats pour « " + m_search_query + " » (" + std::to_string(results.size()) + ")");
+
+    int count = 0;
+    for (const auto& app : results) {
+        auto card = create_app_card(app);
+        int col = count % 5;
+        int row = count / 5;
+        m_apps_grid.attach(*card, col, row);
+        count++;
+    }
+}
+
+void DiscoverPage::clear_search() {
+    if (!m_is_search_mode) return;
+    m_is_search_mode = false;
+    m_search_query = "";
+
+    m_carousel_container.set_visible(true);
+    m_categories_grid.set_visible(true);
+    m_btn_load_more.set_visible(m_has_more_apps);
+    m_apps_section_title.set_label("Applications populaires");
+
+    while (auto child = m_apps_grid.get_first_child()) {
+        m_apps_grid.remove(*child);
+    }
+
+    int count = 0;
+    for (const auto& app : m_all_discover_apps) {
+        auto card = create_app_card(app);
+        int col = count % 5;
+        int row = count / 5;
+        m_apps_grid.attach(*card, col, row);
+        count++;
     }
 }
 

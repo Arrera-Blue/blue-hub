@@ -764,3 +764,22 @@ window.app-details-window decoration {
     background-color: #1d4ed8;
     box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
 }
+
+/* Champ de recherche dans l'en-tête avec bords arrondis (pill) */
+.header-search-entry,
+entry.header-search-entry {
+    border-radius: 9999px;
+    padding-left: 10px;
+    padding-right: 10px;
+    margin-right: 6px;
+    background-color: #f1f3f5;
+    border: 1px solid #d0d5dd;
+    transition: all 0.2s ease;
+}
+
+.header-search-entry:focus-within,
+entry.header-search-entry:focus-within {
+    border-color: #2563eb;
+    background-color: #ffffff;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}

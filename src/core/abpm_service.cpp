@@ -238,6 +238,118 @@ std::vector<DiscoverApp> AbpmService::get_discover_apps(int page, int per_page) 
     return apps;
 }
 
+std::vector<DiscoverApp> AbpmService::search_apps(const std::string& query) {
+    std::vector<DiscoverApp> results;
+    if (query.empty()) return results;
+
+    std::string stdout_data, stderr_data;
+    int exit_status = 0;
+    std::string cmd = "abpm search " + Glib::shell_quote(query);
+
+    try {
+        Glib::spawn_command_line_sync(cmd, &stdout_data, &stderr_data, &exit_status);
+    } catch (...) {
+        return results;
+    }
+
+    if (stdout_data.empty()) return results;
+
+    std::istringstream stream(stdout_data);
+    std::string line;
+    std::string current_source = "";
+    std::vector<DiscoverApp> flatpak_results;
+    std::vector<DiscoverApp> dnf_results;
+    std::unordered_set<std::string> seen_dnf;
+
+    std::string lower_q = query;
+    std::transform(lower_q.begin(), lower_q.end(), lower_q.begin(), ::tolower);
+
+    while (std::getline(stream, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
+            line.pop_back();
+        }
+
+        if (line.find("--- Dépôts DNF / RPM") != std::string::npos) {
+            current_source = "dnf";
+            continue;
+        } else if (line.find("--- Flathub / Flatpak") != std::string::npos) {
+            current_source = "flatpak";
+            continue;
+        }
+
+        if (current_source.empty()) continue;
+
+        size_t bullet = line.find("•");
+        if (bullet == std::string::npos) continue;
+
+        std::string item = line.substr(bullet + std::string("•").length());
+        size_t first_char = item.find_first_not_of(" \t");
+        if (first_char == std::string::npos) continue;
+        item = item.substr(first_char);
+
+        if (current_source == "flatpak") {
+            std::istringstream iss(item);
+            std::string app_id;
+            iss >> app_id;
+            if (app_id.empty()) continue;
+
+            DiscoverApp app;
+            app.id = app_id;
+            app.package = app_id;
+            app.source = "flatpak";
+
+            std::string display_name = app_id;
+            size_t last_dot = app_id.rfind('.');
+            if (last_dot != std::string::npos && last_dot + 1 < app_id.size()) {
+                display_name = app_id.substr(last_dot + 1);
+            }
+            app.name = display_name;
+            app.summary = "Application Flathub (" + app_id + ")";
+            app.icon = app_id;
+            app.local_icon_path = find_local_app_icon(app.icon, app.id, app.package);
+
+            flatpak_results.push_back(app);
+        } else if (current_source == "dnf") {
+            std::istringstream iss(item);
+            std::string pkg_name, version;
+            iss >> pkg_name >> version;
+            if (pkg_name.empty()) continue;
+
+            if (pkg_name.size() > 10 && (pkg_name.rfind("-debuginfo") == pkg_name.size() - 10 ||
+                                         pkg_name.rfind("-debugsource") == pkg_name.size() - 12)) {
+                continue;
+            }
+
+            if (seen_dnf.count(pkg_name)) continue;
+            seen_dnf.insert(pkg_name);
+
+            DiscoverApp app;
+            app.id = pkg_name;
+            app.package = pkg_name;
+            app.source = "dnf";
+            app.name = pkg_name;
+            app.summary = "Paquet RPM " + version;
+            app.icon = pkg_name;
+            app.local_icon_path = find_local_app_icon(app.icon, app.id, app.package);
+
+            std::string lower_pkg = pkg_name;
+            std::transform(lower_pkg.begin(), lower_pkg.end(), lower_pkg.begin(), ::tolower);
+            if (lower_pkg == lower_q) {
+                dnf_results.insert(dnf_results.begin(), app);
+            } else {
+                dnf_results.push_back(app);
+            }
+        }
+    }
+
+    results.insert(results.end(), flatpak_results.begin(), flatpak_results.end());
+    for (size_t i = 0; i < dnf_results.size() && results.size() < 40; ++i) {
+        results.push_back(dnf_results[i]);
+    }
+
+    return results;
+}
+
 AppDetails AbpmService::get_app_details(const DiscoverApp& app) {
     AppDetails details;
     details.id = app.id;

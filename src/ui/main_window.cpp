@@ -68,12 +68,49 @@ MainWindow::MainWindow() {
     m_nav_switcher.append(m_btn_updates);
     m_header_bar.set_title_widget(m_nav_switcher);
 
-    // 3. Bouton Recherche Loupe (haut droite)
+    // 3. Bouton Recherche et champ de recherche dans l'en-tête (haut droite)
     m_search_btn.set_icon_name("system-search-symbolic");
     m_search_btn.add_css_class("flat");
+    m_search_btn.add_css_class("circular");
+    m_search_btn.signal_clicked().connect(sigc::mem_fun(*this, &MainWindow::on_search_clicked));
+
+    m_search_entry.add_css_class("header-search-entry");
+    m_search_entry.set_placeholder_text("Rechercher...");
+    m_search_entry.set_hexpand(false);
+    m_search_entry.set_size_request(280, -1);
+    m_search_entry.set_visible(false);
+
     m_header_bar.pack_end(m_search_btn);
+    m_header_bar.pack_end(m_search_entry);
 
     set_titlebar(m_header_bar);
+
+    // Signaux de recherche
+    m_search_entry.signal_search_changed().connect([this]() {
+        std::string query = m_search_entry.get_text();
+        if (m_current_tab == "installed") {
+            m_installed_page.set_search_filter(query);
+        } else if (m_current_tab == "discover") {
+            if (query.empty()) {
+                m_discover_page.clear_search();
+            }
+        }
+    });
+
+    m_search_entry.signal_activate().connect([this]() {
+        std::string query = m_search_entry.get_text();
+        if (m_current_tab == "discover") {
+            if (!query.empty()) {
+                m_discover_page.perform_search(query);
+            } else {
+                m_discover_page.clear_search();
+            }
+        }
+    });
+
+    m_search_entry.signal_stop_search().connect([this]() {
+        close_search();
+    });
 
     // 4. Configuration de la Stack avec les 3 vraies pages
     m_stack.set_transition_type(Gtk::StackTransitionType::CROSSFADE);
@@ -103,12 +140,37 @@ MainWindow::MainWindow() {
         m_updates_page.start_single_update(item);
     });
 
-    switch_tab("discover");
-
     set_child(m_stack);
+
+    switch_tab("discover");
+}
+
+void MainWindow::on_search_clicked() {
+    if (!m_search_entry.get_visible()) {
+        m_search_entry.set_visible(true);
+        m_search_btn.set_icon_name("window-close-symbolic");
+        m_search_btn.set_tooltip_text("Fermer la recherche");
+        m_search_entry.grab_focus();
+    } else {
+        close_search();
+    }
+}
+
+void MainWindow::close_search() {
+    m_search_entry.set_text("");
+    m_search_entry.set_visible(false);
+    m_search_btn.set_icon_name("system-search-symbolic");
+    m_search_btn.set_tooltip_text("Rechercher");
+
+    if (m_current_tab == "discover") {
+        m_discover_page.clear_search();
+    } else if (m_current_tab == "installed") {
+        m_installed_page.set_search_filter("");
+    }
 }
 
 void MainWindow::switch_tab(const std::string& tab_name) {
+    m_current_tab = tab_name;
     m_stack.set_visible_child(tab_name);
 
     m_btn_discover.remove_css_class("active");
@@ -117,11 +179,22 @@ void MainWindow::switch_tab(const std::string& tab_name) {
 
     if (tab_name == "discover") {
         m_btn_discover.add_css_class("active");
+        m_search_btn.set_visible(true);
+        m_search_entry.set_placeholder_text("Rechercher dans Découvrir...");
     } else if (tab_name == "installed") {
         m_btn_installed.add_css_class("active");
+        m_search_btn.set_visible(true);
+        m_search_entry.set_placeholder_text("Rechercher dans les installées...");
         m_installed_page.reload_apps();
+        if (m_search_entry.get_visible()) {
+            std::string query = m_search_entry.get_text();
+            m_installed_page.set_search_filter(query);
+        }
     } else if (tab_name == "updates") {
         m_btn_updates.add_css_class("active");
+        m_search_btn.set_visible(false);
+        m_search_entry.set_visible(false);
+        close_search();
         m_updates_page.reload_updates();
     }
 }

@@ -21,6 +21,10 @@ public:
     sigc::signal<void(const core::InstalledApp&)>& signal_uninstall_app() { return m_signal_uninstall_app; }
     sigc::signal<void(const core::UpdateItem&)>& signal_update_app() { return m_signal_update_app; }
 
+    // Recherche
+    void perform_search(const std::string& query);
+    void clear_search();
+
 private:
     void on_prev_clicked();
     void on_next_clicked();
@@ -73,6 +77,17 @@ private:
     int m_loaded_apps_count{0};
     bool m_is_loading_apps{false};
     bool m_has_more_apps{true};
+
+    // Gestion de la recherche ABPM
+    void on_search_results_loaded();
+    Glib::Dispatcher m_search_dispatcher;
+    std::thread m_search_thread;
+    std::mutex m_search_mutex;
+    std::vector<core::DiscoverApp> m_search_results;
+    std::vector<core::DiscoverApp> m_all_discover_apps;
+    std::string m_search_query;
+    bool m_is_search_mode{false};
+
     void open_app_details(const core::DiscoverApp& app);
     std::unique_ptr<AppDetailsModal> m_details_modal;
     sigc::signal<void(const core::DiscoverApp&)> m_signal_install_app;

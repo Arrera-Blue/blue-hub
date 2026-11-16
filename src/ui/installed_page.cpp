@@ -87,6 +87,14 @@ InstalledPage::InstalledPage() {
     m_root_box.append(m_system_header_box);
     m_root_box.append(m_system_list_box);
 
+    // Label aucun résultat de recherche
+    m_no_results_label.set_label("Aucune application trouvée");
+    m_no_results_label.add_css_class("dim-label");
+    m_no_results_label.set_halign(Gtk::Align::CENTER);
+    m_no_results_label.set_margin_top(40);
+    m_no_results_label.set_visible(false);
+    m_root_box.append(m_no_results_label);
+
     set_child(m_root_box);
 
     m_dispatcher.connect([this]() { render_app_list(); });
@@ -111,6 +119,11 @@ void InstalledPage::reload_apps() {
     }).detach();
 }
 
+void InstalledPage::set_search_filter(const std::string& query) {
+    m_search_query = query;
+    render_app_list();
+}
+
 void InstalledPage::render_app_list() {
     // Vider les anciennes listes
     while (auto child = m_user_list_box.get_first_child()) {
@@ -127,9 +140,26 @@ void InstalledPage::render_app_list() {
     std::vector<core::InstalledApp> sudo_apps;
     std::vector<core::InstalledApp> os_apps;
 
+    auto to_lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+        return s;
+    };
+    std::string lower_query = to_lower(m_search_query);
+
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         for (const auto& app : m_apps) {
+            if (!lower_query.empty()) {
+                std::string name_l = to_lower(app.name);
+                std::string pkg_l = to_lower(app.package);
+                std::string id_l = to_lower(app.id);
+                if (name_l.find(lower_query) == std::string::npos &&
+                    pkg_l.find(lower_query) == std::string::npos &&
+                    id_l.find(lower_query) == std::string::npos) {
+                    continue;
+                }
+            }
+
             if (!app.is_system) {
                 user_apps.push_back(app);
             } else if (core::AbpmService::is_base_os_utility(app.id, app.package)) {
@@ -170,6 +200,14 @@ void InstalledPage::render_app_list() {
     m_system_list_box.set_visible(!os_apps.empty());
     for (const auto& app : os_apps) {
         m_system_list_box.append(*create_installed_row(app));
+    }
+
+    bool has_any_apps = !user_apps.empty() || !sudo_apps.empty() || !os_apps.empty();
+    if (!lower_query.empty() && !has_any_apps) {
+        m_no_results_label.set_label("Aucune application trouvée pour « " + m_search_query + " »");
+        m_no_results_label.set_visible(true);
+    } else {
+        m_no_results_label.set_visible(false);
     }
 }
 

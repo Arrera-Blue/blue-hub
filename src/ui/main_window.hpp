@@ -24,6 +24,8 @@ private:
     void on_install_appimage_clicked();
     void on_install_rpm_clicked();
     void on_preferences_clicked();
+    void on_search_clicked();
+    void close_search();
 
     void switch_tab(const std::string& tab_name);
 
@@ -58,8 +60,10 @@ private:
     Gtk::Button m_btn_installed{"Installer"};
     Gtk::Button m_btn_updates{"Mise à jour"};
 
-    // Bouton de recherche (haut droite)
+    // Recherche dans l'en-tête (haut droite)
+    Gtk::SearchEntry m_search_entry;
     Gtk::Button m_search_btn;
+    std::string m_current_tab{"discover"};
 
     // Conteneur Stack & les 3 pages complètes
     Gtk::Stack m_stack;

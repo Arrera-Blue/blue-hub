@@ -27,6 +27,7 @@ public:
     ~InstalledPage() override;
 
     void reload_apps();
+    void set_search_filter(const std::string& query);
     void start_installation(const core::DiscoverApp& app);
     void start_local_installation(const std::string& file_path, const std::string& type, const std::string& icon_path = "", bool as_system = false);
     void start_uninstallation(const core::InstalledApp& app);
@@ -78,6 +79,9 @@ private:
     std::vector<core::InstalledApp> m_apps;
     std::mutex m_mutex;
     Glib::Dispatcher m_dispatcher;
+
+    std::string m_search_query;
+    Gtk::Label m_no_results_label;
 
     std::unique_ptr<FlatpakPermissionsModal> m_permissions_modal;
     std::unique_ptr<AppDetailsModal> m_details_modal;
