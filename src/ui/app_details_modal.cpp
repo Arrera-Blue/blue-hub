@@ -59,6 +59,11 @@ AppDetailsModal::AppDetailsModal(Gtk::Window& parent) {
     add_css_class("app-details-window");
     m_root_box.add_css_class("app-details-modal");
 
+    auto sm = adw_style_manager_get_default();
+    if (sm && adw_style_manager_get_dark(sm)) {
+        add_css_class("dark");
+    }
+
     // 1. Bouton fermer [✕] fixé en haut à gauche
     m_top_bar.set_margin_start(24);
     m_top_bar.set_margin_end(24);
@@ -227,6 +232,13 @@ void AppDetailsModal::update_action_button() {
 }
 
 void AppDetailsModal::show_app(const core::DiscoverApp& app, bool is_installed, bool is_system) {
+    auto sm = adw_style_manager_get_default();
+    if (sm && adw_style_manager_get_dark(sm)) {
+        add_css_class("dark");
+    } else {
+        remove_css_class("dark");
+    }
+
     m_current_app = app;
     m_is_installed = is_installed;
     m_is_system = is_system;
@@ -357,6 +369,13 @@ void AppDetailsModal::show_app(const core::DiscoverApp& app, bool is_installed, 
 }
 
 void AppDetailsModal::show_app(const core::InstalledApp& app) {
+    auto sm = adw_style_manager_get_default();
+    if (sm && adw_style_manager_get_dark(sm)) {
+        add_css_class("dark");
+    } else {
+        remove_css_class("dark");
+    }
+
     core::DiscoverApp d_app;
     d_app.id = app.id;
     d_app.name = app.name;

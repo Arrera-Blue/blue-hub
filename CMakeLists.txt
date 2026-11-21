@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(blue-hub
-    VERSION 2026.2.0
+    VERSION 2026.2.6
     DESCRIPTION "Arrera Blue Hub - Gestionnaire d'applications"
     LANGUAGES CXX
 )

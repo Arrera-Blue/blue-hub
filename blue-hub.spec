@@ -1,5 +1,5 @@
 Name:           blue-hub
-Version:        2026.2.0
+Version:        2026.2.6
 Release:        1%{?dist}
 Summary:        Gestionnaire d'applications et logithèque moderne pour Arrera Blue OS
 
@@ -51,7 +51,8 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.arrerasoftw
 %{_datadir}/pixmaps/blue-hub.png
 
 %changelog
-* Sat Nov 21 2026 Baptiste Pauchet <baptiste.pauchet13@gmail.com> - 2026.2.0-1
+* Sat Nov 21 2026 Baptiste Pauchet <baptiste.pauchet13@gmail.com> - 2026.2.6-1
+- Correction et optimisation du dialogue d'ajout de dépôts Copr et RPM.
 - Support complet du mode sombre dynamique (Libadwaita et style-dark.css).
 - Intégration de la recherche en-tête pour Découvrir et filtrage dynamique pour Installer.
 - Support de l'ajout simplifié de dépôts Fedora Copr ciblés sur Fedora 44.

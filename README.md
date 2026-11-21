@@ -64,7 +64,7 @@ Ou manuellement via `dnf` :
 * `libadwaita-devel`
 * `libcurl-devel`
 * `pkgconf-pkg-config`
-* `abpm` (>= 2026.1.8.5)
+* `abpm` (>= 2026.1.10)
 
 ---
 

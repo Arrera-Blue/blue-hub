@@ -1,4 +1,4 @@
-# Documentation Technique - Blue Hub (v2026.1.0)
+# Documentation Technique - Blue Hub (v2026.2.6)
 
 Ce document détaille l'architecture logicielle, les flux de données, le modèle asynchrone et les contrats d'interfaçage entre **Blue Hub** et le moteur système **abpm** (*Arrera Blue Package Manager*).
 

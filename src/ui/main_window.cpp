@@ -206,7 +206,7 @@ void MainWindow::on_about_clicked() {
     about->set_transient_for(*this);
     about->set_modal(true);
     about->set_program_name("Blue Hub");
-    about->set_version("2026.1.0");
+    about->set_version("2026.2.6");
     about->set_comments("Gestionnaire d'applications et logithèque pour Arrera Blue OS");
     about->set_logo_icon_name("blue-hub");
     about->set_copyright("© 2026 Arrera Software");
