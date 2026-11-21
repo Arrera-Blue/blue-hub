@@ -49,7 +49,7 @@ private:
     Gtk::Box m_repos_section{Gtk::Orientation::VERTICAL, 10};
     Gtk::Box m_repos_header_row{Gtk::Orientation::HORIZONTAL, 12};
     Gtk::Label m_repos_title{"Dépôts logiciels tiers"};
-    Gtk::Button m_btn_add_repo{"Ajouter un dépôt RPM"};
+    Gtk::Button m_btn_add_repo{"Ajouter un dépôt"};
     Gtk::Grid m_repos_grid;
 
     // Section 4 : Dépôts de test (placés tout en bas)

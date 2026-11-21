@@ -280,6 +280,13 @@ Gtk::Box* PreferencesModal::create_repo_card(const core::RepoInfo& repo) {
     badge_type->add_css_class(repo.type == "flatpak" ? "badge-flatpak" : "badge-dnf");
     badges_box->append(*badge_type);
 
+    if (lower.find("copr") != std::string::npos) {
+        auto badge_copr = Gtk::make_managed<Gtk::Label>("COPR");
+        badge_copr->add_css_class("badge-source");
+        badge_copr->add_css_class("badge-appimage");
+        badges_box->append(*badge_copr);
+    }
+
     if (repo.is_protected) {
         auto badge_prot = Gtk::make_managed<Gtk::Label>("PROTÉGÉ");
         badge_prot->add_css_class("badge-protected");
@@ -366,33 +373,78 @@ void PreferencesModal::on_add_repo_clicked() {
     auto dialog = new Gtk::Window();
     dialog->set_transient_for(*this);
     dialog->set_modal(true);
-    dialog->set_title("Ajouter un dépôt RPM");
-    dialog->set_default_size(480, 240);
+    dialog->set_title("Ajouter un dépôt logiciel");
+    dialog->set_default_size(520, -1);
     dialog->set_resizable(false);
+    dialog->add_css_class("app-details-window");
 
     auto root = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 16);
+    root->add_css_class("app-details-modal");
     root->set_margin(24);
 
-    auto title = Gtk::make_managed<Gtk::Label>("Ajouter un nouveau dépôt RPM");
-    title->add_css_class("title-4");
+    // Titre de la boîte de dialogue
+    auto title = Gtk::make_managed<Gtk::Label>("Ajouter un dépôt logiciel");
+    title->add_css_class("pref-modal-title");
     title->set_halign(Gtk::Align::START);
     root->append(*title);
 
-    auto subtitle = Gtk::make_managed<Gtk::Label>("Entrez l'URL du fichier .repo ou son chemin sur votre système :");
-    subtitle->add_css_class("dim-label");
-    subtitle->set_halign(Gtk::Align::START);
-    subtitle->set_wrap(true);
-    root->append(*subtitle);
+    // Sélecteur : Dépôt Fedora Copr / Dépôt RPM (.repo)
+    auto switcher_box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 6);
+    switcher_box->add_css_class("nav-switcher");
+    switcher_box->set_halign(Gtk::Align::START);
+
+    auto btn_type_copr = Gtk::make_managed<Gtk::Button>("Dépôt Fedora Copr");
+    btn_type_copr->add_css_class("nav-pill");
+    btn_type_copr->add_css_class("active");
+    btn_type_copr->set_cursor("pointer");
+
+    auto btn_type_rpm = Gtk::make_managed<Gtk::Button>("Dépôt RPM classique (.repo)");
+    btn_type_rpm->add_css_class("nav-pill");
+    btn_type_rpm->set_cursor("pointer");
+
+    switcher_box->append(*btn_type_copr);
+    switcher_box->append(*btn_type_rpm);
+    root->append(*switcher_box);
+
+    auto is_copr = std::make_shared<bool>(true);
+
+    std::string fedora_ver = core::AbpmService::get_fedora_base_version();
+
+    auto desc_label = Gtk::make_managed<Gtk::Label>();
+    desc_label->add_css_class("pref-modal-subtitle");
+    desc_label->set_halign(Gtk::Align::START);
+    desc_label->set_wrap(true);
+    desc_label->set_markup("Entrez le projet Copr au format <b>propriétaire/projet</b> (ex: <i>sentriz/clipcat</i>).<br/>Version Fedora ciblée : <b>Fedora " + fedora_ver + "</b> (Arrera Blue OS).");
+    root->append(*desc_label);
 
     auto entry = Gtk::make_managed<Gtk::Entry>();
-    entry->set_placeholder_text("https://example.com/fedora/mon-depot.repo");
+    entry->add_css_class("header-search-entry");
+    entry->set_placeholder_text("propriétaire/projet (ex: arrera-software/blue-hub)");
     root->append(*entry);
+
+    btn_type_copr->signal_clicked().connect([btn_type_copr, btn_type_rpm, desc_label, entry, is_copr, fedora_ver]() {
+        *is_copr = true;
+        btn_type_copr->add_css_class("active");
+        btn_type_rpm->remove_css_class("active");
+        desc_label->set_markup("Entrez le projet Copr au format <b>propriétaire/projet</b> (ex: <i>sentriz/clipcat</i>).<br/>Version Fedora ciblée : <b>Fedora " + fedora_ver + "</b> (Arrera Blue OS).");
+        entry->set_placeholder_text("propriétaire/projet (ex: arrera-software/blue-hub)");
+    });
+
+    btn_type_rpm->signal_clicked().connect([btn_type_copr, btn_type_rpm, desc_label, entry, is_copr]() {
+        *is_copr = false;
+        btn_type_rpm->add_css_class("active");
+        btn_type_copr->remove_css_class("active");
+        desc_label->set_markup("Entrez l'URL d'un fichier <b>.repo</b> distant ou son chemin d'accès local sur votre disque.");
+        entry->set_placeholder_text("https://example.com/fedora/mon-depot.repo");
+    });
 
     auto btn_box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 12);
     btn_box->set_halign(Gtk::Align::END);
+    btn_box->set_margin_top(8);
 
     auto btn_cancel = Gtk::make_managed<Gtk::Button>("Annuler");
     btn_cancel->add_css_class("pill");
+    btn_cancel->set_cursor("pointer");
     btn_cancel->signal_clicked().connect([dialog]() {
         dialog->close();
         delete dialog;
@@ -401,11 +453,17 @@ void PreferencesModal::on_add_repo_clicked() {
     auto btn_confirm = Gtk::make_managed<Gtk::Button>("Ajouter le dépôt");
     btn_confirm->add_css_class("pill");
     btn_confirm->add_css_class("suggested-action");
-    btn_confirm->signal_clicked().connect([this, dialog, entry]() {
+    btn_confirm->set_cursor("pointer");
+    btn_confirm->signal_clicked().connect([this, dialog, entry, is_copr]() {
         std::string val = entry->get_text();
         if (!val.empty()) {
-            std::thread([this, val]() {
-                core::AbpmService::add_rpm_repo(val);
+            bool copr_mode = *is_copr;
+            std::thread([this, val, copr_mode]() {
+                if (copr_mode) {
+                    core::AbpmService::add_copr_repo(val);
+                } else {
+                    core::AbpmService::add_rpm_repo(val);
+                }
                 reload_data();
             }).detach();
         }

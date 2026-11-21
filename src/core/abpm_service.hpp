@@ -89,9 +89,12 @@ public:
     static bool is_base_os_utility(const std::string& id, const std::string& package = "");
 
     // Gestion des dépôts et des préférences
+    static std::string get_fedora_base_version();
+    static std::string get_system_arch();
     static std::vector<RepoInfo> get_repositories();
     static bool set_repo_enabled(const std::string& repo_id, const std::string& type, bool enabled);
     static bool add_rpm_repo(const std::string& repo_url_or_path);
+    static bool add_copr_repo(const std::string& copr_identifier);
     static bool get_auto_update_enabled();
     static void set_auto_update_enabled(bool enabled);
 };

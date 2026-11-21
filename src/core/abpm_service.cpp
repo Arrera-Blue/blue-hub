@@ -1266,8 +1266,130 @@ bool AbpmService::set_repo_enabled(const std::string& repo_id, const std::string
     }
 }
 
+std::string AbpmService::get_fedora_base_version() {
+    std::ifstream os_file("/etc/os-release");
+    if (os_file.is_open()) {
+        std::string line;
+        while (std::getline(os_file, line)) {
+            if (line.rfind("REDHAT_SUPPORT_PRODUCT_VERSION=", 0) == 0 ||
+                line.rfind("REDHAT_BUGZILLA_PRODUCT_VERSION=", 0) == 0) {
+                auto eq = line.find('=');
+                if (eq != std::string::npos) {
+                    std::string ver = line.substr(eq + 1);
+                    ver.erase(std::remove(ver.begin(), ver.end(), '\"'), ver.end());
+                    ver.erase(std::remove(ver.begin(), ver.end(), '\''), ver.end());
+                    ver.erase(std::remove_if(ver.begin(), ver.end(), ::isspace), ver.end());
+                    if (!ver.empty()) return ver;
+                }
+            }
+        }
+    }
+    return "44"; // Fallback pour Arrera Blue OS 2026
+}
+
+std::string AbpmService::get_system_arch() {
+    #if defined(__aarch64__)
+    return "aarch64";
+    #elif defined(__arm__)
+    return "arm";
+    #elif defined(__x86_64__)
+    return "x86_64";
+    #elif defined(__i386__)
+    return "i386";
+    #else
+    return "x86_64";
+    #endif
+}
+
+bool AbpmService::add_copr_repo(const std::string& copr_identifier) {
+    if (copr_identifier.empty()) return false;
+
+    std::string s = copr_identifier;
+    s.erase(0, s.find_first_not_of(" \t\n\r"));
+    s.erase(s.find_last_not_of(" \t\n\r") + 1);
+
+    if (s.rfind("copr:", 0) == 0) {
+        s = s.substr(5);
+    }
+    std::string prefix = "https://copr.fedorainfracloud.org/coprs/";
+    if (s.rfind(prefix, 0) == 0) {
+        s = s.substr(prefix.size());
+    } else if (s.rfind("copr.fedorainfracloud.org/coprs/", 0) == 0) {
+        s = s.substr(std::string("copr.fedorainfracloud.org/coprs/").size());
+    }
+
+    std::vector<std::string> parts;
+    std::stringstream ss(s);
+    std::string item;
+    while (std::getline(ss, item, '/')) {
+        if (!item.empty()) parts.push_back(item);
+    }
+
+    if (parts.size() < 2) {
+        return false;
+    }
+
+    std::string owner = parts[0];
+    std::string project = parts[1];
+    std::string copr_full = owner + "/" + project;
+
+    std::string fedora_ver = get_fedora_base_version();
+    std::string arch = get_system_arch();
+    std::string chroot = "fedora-" + fedora_ver + "-" + arch;
+
+    int status = 0;
+
+    // 1. Tenter directement via abpm repo add (supporté depuis abpm 2026.1.10)
+    std::string cmd = "pkexec abpm repo add \"" + copr_full + "\"";
+    try {
+        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &status);
+        if (status == 0) return true;
+    } catch (...) {}
+
+    cmd = "pkexec abpm repo add \"copr:" + copr_full + "\"";
+    try {
+        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &status);
+        if (status == 0) return true;
+    } catch (...) {}
+
+    cmd = "pkexec abpm repo add-copr \"" + copr_full + "\"";
+    try {
+        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &status);
+        if (status == 0) return true;
+    } catch (...) {}
+
+    // 2. Tenter via DNF5 copr enable avec le chroot Fedora correspondant (ex: fedora-44-x86_64)
+    cmd = "pkexec dnf -y copr enable \"" + copr_full + "\" \"" + chroot + "\"";
+    try {
+        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &status);
+        if (status == 0) return true;
+    } catch (...) {}
+
+    // 3. Fallback direct: Téléchargement du fichier .repo depuis l'infrastructure Copr
+    std::string repo_filename = owner + "-" + project + "-fedora-" + fedora_ver + ".repo";
+    std::string repo_url = "https://copr.fedorainfracloud.org/coprs/" + owner + "/" + project +
+                           "/repo/fedora-" + fedora_ver + "/" + repo_filename;
+    cmd = "pkexec dnf config-manager addrepo --from-repofile=\"" + repo_url + "\" --overwrite";
+    try {
+        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &status);
+        return (status == 0);
+    } catch (...) {
+        return false;
+    }
+}
+
 bool AbpmService::add_rpm_repo(const std::string& repo_url_or_path) {
     if (repo_url_or_path.empty()) return false;
+
+    // Détection automatique : si l'entrée correspond à un format Copr
+    if (repo_url_or_path.find("copr.fedorainfracloud.org") != std::string::npos ||
+        repo_url_or_path.rfind("copr:", 0) == 0 ||
+        (repo_url_or_path.find('/') != std::string::npos &&
+         repo_url_or_path.rfind("http", 0) != 0 &&
+         repo_url_or_path.rfind('/', 0) != 0 &&
+         repo_url_or_path.find(".repo") == std::string::npos)) {
+        return add_copr_repo(repo_url_or_path);
+    }
 
     // 1. Tenter via abpm repo add
     std::string cmd = "pkexec abpm repo add \"" + repo_url_or_path + "\"";
