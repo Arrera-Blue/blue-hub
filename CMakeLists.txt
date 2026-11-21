@@ -51,7 +51,7 @@ install(FILES data/io.github.arrerasoftware.bluehub.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
 )
 
-install(FILES data/style.css data/os_utilities.conf
+install(FILES data/style.css data/style-dark.css data/os_utilities.conf
     DESTINATION ${CMAKE_INSTALL_DATADIR}/blue-hub
 )
 

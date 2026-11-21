@@ -1,0 +1,322 @@
+/* ==============================================================================
+   BLUE HUB - FEUILLE DE STYLE MODE SOMBRE (DARK THEME)
+   Appliquée dynamiquement en mode sombre
+   ============================================================================== */
+
+/* 1. Sélecteur d'onglets (HeaderBar) */
+.nav-switcher {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.nav-pill {
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.nav-pill:hover {
+    color: #ffffff;
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.nav-pill.active {
+    background-color: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* 2. Menu déroulant / Popover */
+.menu-item-btn {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #f1f5f9;
+}
+
+.menu-item-btn:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+
+/* 3. Flèches du Carrousel */
+.carousel-nav-btn {
+    background-color: rgba(255, 255, 255, 0.20);
+    color: #ffffff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.carousel-nav-btn:hover {
+    background-color: #2563eb;
+    color: #ffffff;
+}
+
+/* 4. Cartes Découvrir & Titre de section */
+.section-title {
+    color: #f8fafc;
+}
+
+.app-card {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.app-card:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.15);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.app-card-name {
+    color: #f8fafc;
+}
+
+.app-card-summary {
+    color: rgba(255, 255, 255, 0.65);
+}
+
+.cat-work {
+    background: linear-gradient(135deg, #854d0e 0%, #a16207 50%, #ca8a04 100%);
+    color: #ffffff;
+}
+
+/* 5. Onglet Installer (lignes et compteurs) */
+.installed-count-label {
+    color: #f8fafc;
+}
+
+.installed-row {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.installed-row:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.15);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.installed-app-title {
+    color: #f8fafc;
+}
+
+.installed-app-subtitle {
+    color: rgba(255, 255, 255, 0.65);
+}
+
+.row-action-btn {
+    color: rgba(255, 255, 255, 0.70);
+}
+
+.row-action-btn:hover {
+    background-color: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+}
+
+.row-action-btn.perm-btn:hover {
+    background-color: rgba(2, 132, 199, 0.25);
+    color: #38bdf8;
+}
+
+.row-action-btn.icon-btn:hover {
+    background-color: rgba(126, 34, 206, 0.25);
+    color: #c084fc;
+}
+
+.row-action-btn.delete-btn:hover {
+    background-color: rgba(220, 38, 38, 0.25);
+    color: #f87171;
+}
+
+/* Badges de provenance en mode sombre */
+.badge-dnf {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.20);
+}
+
+.badge-flatpak {
+    background-color: rgba(2, 132, 199, 0.25);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.badge-appimage {
+    background-color: rgba(126, 34, 206, 0.25);
+    color: #c084fc;
+    border: 1px solid rgba(192, 132, 252, 0.35);
+}
+
+.badge-archive {
+    background-color: rgba(194, 65, 12, 0.25);
+    color: #fb923c;
+    border: 1px solid rgba(251, 146, 60, 0.35);
+}
+
+.badge-system {
+    background-color: rgba(5, 150, 105, 0.25);
+    color: #34d399;
+    border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+/* Bannière d'installation en cours */
+.install-progress-card {
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.30);
+}
+
+.install-progress-title {
+    color: #f8fafc;
+}
+
+.install-progress-status {
+    color: rgba(255, 255, 255, 0.65);
+}
+
+.install-progressbar trough {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+/* 6. Onglet Mise à jour */
+.updates-title {
+    color: #f8fafc;
+}
+
+.updates-section-title {
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.updates-separator {
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+.btn-refresh-updates {
+    border-color: rgba(255, 255, 255, 0.25);
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.btn-refresh-updates:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.update-version-label {
+    color: rgba(255, 255, 255, 0.60);
+}
+
+/* 7. Modale Détails d'Application */
+.app-details-modal {
+    background-color: #242424;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60);
+}
+
+.app-details-modal scrollbar.vertical slider {
+    background-color: rgba(255, 255, 255, 0.25);
+}
+
+.app-details-modal scrollbar.vertical slider:hover {
+    background-color: rgba(255, 255, 255, 0.45);
+}
+
+.modal-close-btn {
+    color: rgba(255, 255, 255, 0.70);
+}
+
+.modal-close-btn:hover {
+    background-color: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+}
+
+.modal-app-name {
+    color: #f8fafc;
+}
+
+.modal-app-dev {
+    color: rgba(255, 255, 255, 0.65);
+}
+
+.modal-app-description {
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.modal-carousel-btn {
+    background-color: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+}
+
+.modal-carousel-btn:hover {
+    background-color: #2563eb;
+    color: #ffffff;
+}
+
+.verified-badge {
+    background-color: rgba(37, 99, 235, 0.25);
+    border: 1px solid rgba(96, 165, 250, 0.40);
+    color: #60a5fa;
+}
+
+/* 8. Modale Préférences */
+.pref-modal-title {
+    color: #f8fafc;
+}
+
+.pref-modal-subtitle {
+    color: rgba(255, 255, 255, 0.65);
+}
+
+.pref-section-title {
+    color: #f8fafc;
+}
+
+.pref-section-subtitle {
+    color: rgba(255, 255, 255, 0.65);
+}
+
+.pref-card {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pref-card:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.15);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.pref-card-title {
+    color: #f8fafc;
+}
+
+.pref-card-subtitle {
+    color: rgba(255, 255, 255, 0.65);
+}
+
+.badge-protected {
+    background-color: rgba(5, 150, 105, 0.25);
+    color: #34d399;
+    border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.badge-testing {
+    background-color: rgba(194, 65, 12, 0.25);
+    color: #fb923c;
+    border: 1px solid rgba(251, 146, 60, 0.35);
+}
+
+.pref-warning-banner {
+    background-color: rgba(220, 38, 38, 0.18);
+    border: 1px solid rgba(248, 113, 113, 0.35);
+    color: #fca5a5;
+}
+
+/* 9. Champ de recherche en-tête */
+.header-search-entry,
+entry.header-search-entry {
+    background-color: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+}
+
+.header-search-entry:focus-within,
+entry.header-search-entry:focus-within {
+    border-color: #3b82f6;
+    background-color: rgba(255, 255, 255, 0.16);
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.30);
+}
