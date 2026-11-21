@@ -1,5 +1,5 @@
 Name:           blue-hub
-Version:        2026.1.0
+Version:        2026.2.0
 Release:        1%{?dist}
 Summary:        Gestionnaire d'applications et logithèque moderne pour Arrera Blue OS
 
