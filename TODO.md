@@ -8,7 +8,8 @@ Un commit par étape.
   - [ ] À tester dans la fenêtre : une application seule, une sélection DNF + Flatpak, « Tout mettre à jour », mot de passe annulé.
 - [x] **2. Faux « système à jour » :** `abpm check --json` renvoie le code 1 en cas d'échec, et Blue Hub affiche « Vérification incomplète » (les deux projets).
   - [ ] À tester sans réseau, avec abpm 2026.1.13 installé.
-- [ ] **3. Installation et suppression :** utiliser `run_process`, lire jusqu'au bout, se fier au code de sortie.
+- [x] **3. Installation et suppression :** tout passe par `run_abpm` (`src/core/process.cpp`), sans shell, lu jusqu'au bout, avec le code de sortie comme seul critère. Pareil pour les notifications, le changement d'icône et les permissions Flatpak.
+  - [ ] À tester dans la fenêtre : installer et supprimer une application DNF, Flatpak, AppImage et archive (pour soi et pour tout le système), un RPM local, changer une icône, une permission Flatpak.
 - [ ] **4. Icônes d'archives :** plus de shell ni de dossier temporaire prévisible.
 - [x] **5. Mises à jour automatiques :** lues avec `abpm config list --json`, modifiées avec `pkexec /usr/bin/abpm config set`, avec choix de la fréquence.
   - [ ] À tester dans la fenêtre : activer, changer la fréquence, désactiver, annuler le mot de passe.
@@ -17,18 +18,18 @@ Un commit par étape.
 
 ## 🔴 Sécurité
 - [ ] **Injection de commandes par un nom de fichier** [testé sur la commande `tar -tf`]
-  - **Où :** `src/core/abpm_service.cpp:869-907` (`extract_archive_icons`), `src/ui/installed_page.cpp:504-513, 759-778, 968-991`, notifications `installed_page.cpp:677, 702`
+  - **Où :** `src/core/abpm_service.cpp:869-907` (`extract_archive_icons`) (étape 4). Corrigé ailleurs le 20/12/2026.
   - **Problème :** les noms sont mis entre guillemets doubles puis passés à `popen`/`system`. Un fichier nommé `photo$(commande).tar.gz` exécute la commande, dès le choix « Installer l'application ». Les noms des fichiers *contenus* dans l'archive passent au même endroit.
   - **Correctif :** ne plus utiliser de shell. Passer un tableau d'arguments à `Gio::Subprocess` (ou `Glib::spawn_async_with_pipes`). En attendant, `Glib::shell_quote()` partout, comme déjà fait dans `main_window.cpp:361`.
 - [ ] **Dossier temporaire prévisible** : `/tmp/blue-hub/cache/archive_icons/<nom>` est partagé entre utilisateurs. Utiliser `g_get_user_cache_dir()` ou `mkdtemp`, et nettoyer ensuite.
-- [ ] Ajouter `--` avant les noms de fichiers : un nom commençant par `-` est lu comme une option.
+- [ ] Ajouter `--` avant les noms de fichiers (fait pour `abpm`, reste `tar` et `unzip`) : un nom commençant par `-` est lu comme une option.
 
 ## 🟠 Bugs [lu]
 - [x] **« Mettre à jour les applications » peut mettre à jour tout le système.** Dans `updates_page.cpp`, si la sélection mélange DNF et Flatpak, la commande devient `pkexec abpm update` sans liste de paquets. Lancer deux commandes ciblées.
 - [x] Dans ce même cas, Flatpak est mis à jour en root : les applications installées par l'utilisateur sont oubliées.
 - [x] **Interrupteur de mise à jour automatique sans effet** : il écrit dans la config utilisateur et le timer `abpm-auto-update.timer` n'existe dans aucun dépôt (voir TODO d'abpm). De plus `get` lit `/etc/abpm/abpm.conf` en premier. Cacher l'option tant que ce n'est pas fait.
-- [ ] **Lecture interrompue pendant une transaction** : au premier `PROGRESS:ERROR`, la boucle fait `break` puis `pclose`. abpm émet aussi cette ligne pour un simple script RPM en échec : il peut alors recevoir SIGPIPE en pleine transaction. Continuer à lire jusqu'à la fin. Corrigé dans `updates_page.cpp` ; reste `installed_page.cpp`.
-- [ ] `popen` reçoit un succès dès 100 %, même si le code de sortie est non nul (`term_code == 0 || has_finished`). Se fier au code de sortie.
+- [x] **Lecture interrompue pendant une transaction** : au premier `PROGRESS:ERROR`, la boucle fait `break` puis `pclose`. abpm émet aussi cette ligne pour un simple script RPM en échec : il peut alors recevoir SIGPIPE en pleine transaction. Continuer à lire jusqu'à la fin.
+- [x] `popen` reçoit un succès dès 100 %, même si le code de sortie est non nul (`term_code == 0 || has_finished`). Se fier au code de sortie.
 - [ ] **Threads détachés qui capturent `this`** (`installed_page`, `updates_page`, `preferences_modal`, `app_details_modal`, `main_window`) : plantage possible si la fenêtre est fermée pendant l'opération. Utiliser `std::jthread` avec arrêt, ou un jeton `weak_ptr`.
 - [ ] Interrupteur de dépôt : si `pkexec` est annulé, l'interrupteur reste dans le mauvais état. Utiliser le résultat de `set_repo_enabled`.
 - [ ] `add_copr_repo` essaie jusqu'à 5 commandes `pkexec` : annuler le mot de passe le redemande plusieurs fois. S'arrêter aux codes 126 et 127. `repo add-copr` n'existe pas dans abpm.

@@ -38,7 +38,7 @@ graph TD
 Pour garantir une interface fluide à 60 FPS sans blocage de la boucle d'événements GTK principale (`Gtk::MainLoop`), toutes les opérations d'entrée/sortie (réseau, disque, commandes CLI longues) s'exécutent dans des threads dédiés (`std::thread`).
 
 ### Mécanisme de synchronisation :
-1. **Exécution en arrière-plan** : Le worker thread exécute l'appel système bloquant (`Glib::spawn_command_line_sync` ou `popen`).
+1. **Exécution en arrière-plan** : Le worker thread exécute l'appel système bloquant (`Glib::spawn_command_line_sync`, ou `run_abpm()` pour les opérations longues).
 2. **Protection des données** : Les structures partagées sont protégées par `std::mutex` et `std::lock_guard`.
 3. **Notification de l'UI** : Le thread secondaire émet un signal via `Glib::Dispatcher` qui réveille la boucle GTK sur le thread principal pour mettre à jour les widgets.
 
@@ -74,7 +74,7 @@ C'est le pont central entre l'interface et le système d'exploitation.
 
 ## 4. Protocole de suivi d'exécution temps réel
 
-Pour les opérations longues (installation, désinstallation, mise à jour), Blue Hub ouvre un tube via `popen()` et écoute le flux de sortie standard émis par `abpm`.
+Pour les opérations longues (installation, désinstallation, mise à jour), Blue Hub lance `abpm` avec `run_abpm()` (`src/core/process.cpp`), sans passer par un shell, et lit son flux jusqu'à la fin. Seul le code de sortie décide du succès.
 
 ### Balises interprétées par Blue Hub :
 * `PROGRESS:<POURCENTAGE>:<MESSAGE>` : Met à jour la jauge `Gtk::ProgressBar` et le label d'état.

@@ -686,15 +686,7 @@ bool AbpmService::is_app_installed(const std::string& id, const std::string& pac
 }
 
 bool AbpmService::set_app_icon(const std::string& package, const std::string& icon_path, bool is_system) {
-    std::string prefix = is_system ? "pkexec " : "";
-    std::string cmd = prefix + "abpm set-icon \"" + package + "\" \"" + icon_path + "\"";
-    int exit_status = 0;
-    try {
-        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &exit_status);
-        return exit_status == 0;
-    } catch (...) {
-        return false;
-    }
+    return run_abpm(is_system, {"set-icon", "--", package, icon_path}).ok;
 }
 
 static std::vector<UpdateItem> s_updates_cache;
@@ -705,24 +697,6 @@ void AbpmService::invalidate_updates_cache() {
     std::lock_guard<std::mutex> lock(s_updates_mutex);
     s_has_updates_cache = false;
     s_updates_cache.clear();
-}
-
-bool AbpmService::uninstall_app(const std::string& package, const std::string& source) {
-    invalidate_installed_cache();
-    invalidate_updates_cache();
-    std::string cmd;
-    if (source == "flatpak") {
-        cmd = "flatpak uninstall -y " + package;
-    } else {
-        cmd = "abpm remove -y " + package;
-    }
-    int exit_status = 0;
-    try {
-        Glib::spawn_command_line_sync(cmd, nullptr, nullptr, &exit_status);
-        return exit_status == 0;
-    } catch (...) {
-        return false;
-    }
 }
 
 std::vector<UpdateItem> AbpmService::get_available_updates(bool force_refresh, bool* failed) {
@@ -1431,20 +1405,9 @@ AutoUpdateSettings AbpmService::get_auto_update_settings() {
 }
 
 std::string AbpmService::set_auto_update_setting(const std::string& key, const std::string& value) {
-    std::string error;
-    const int code = run_process({"pkexec", "/usr/bin/abpm", "config", "set", key, value},
-                                 [&](const std::string& line) {
-        static const std::regex colors("\x1b\\[[0-9;]*m");
-        const std::string text = std::regex_replace(line, colors, "");
-        const std::string tag = "[ERREUR] ";
-        if (text.rfind(tag, 0) == 0) error = text.substr(tag.size());
-    });
-
-    if (code == 0) return "";
-    if (code == 126) return "Autorisation administrateur annulée : rien n'a été modifié.";
-    if (!error.empty()) return error;
-    if (code == 127) return "Autorisation administrateur refusée, ou abpm introuvable.";
-    return "Le réglage n'a pas pu être enregistré (code " + std::to_string(code) + ").";
+    const auto result = run_abpm(true, {"config", "set", key, value});
+    if (result.cancelled) return result.error + " Rien n'a été modifié.";
+    return result.error;
 }
 
 } // namespace bluehub::core

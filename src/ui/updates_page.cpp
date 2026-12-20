@@ -357,8 +357,8 @@ void UpdatesPage::start_update(const std::vector<core::UpdateItem>& items, const
         // DNF et Flatpak sont lancés séparément : seuls les éléments choisis sont mis à jour,
         // et Flatpak sans pkexec, sinon les applications de l'utilisateur ne sont pas vues.
         // Les noms viennent après "--" : ils ne peuvent pas être lus comme des options.
-        std::vector<std::string> dnf{"pkexec", "/usr/bin/abpm", "update", "-y", "--progress", "--dnf", "--"};
-        std::vector<std::string> flatpak{"abpm", "update", "-y", "--progress", "--flatpak", "--"};
+        std::vector<std::string> dnf{"update", "-y", "--progress", "--dnf", "--"};
+        std::vector<std::string> flatpak{"update", "-y", "--progress", "--flatpak", "--"};
         bool has_dnf = false;
         bool has_flatpak = false;
         for (const auto& it : items) {
@@ -370,53 +370,29 @@ void UpdatesPage::start_update(const std::vector<core::UpdateItem>& items, const
             if (!everything) (is_flatpak ? flatpak : dnf).push_back(it.package);
         }
 
-        std::vector<std::vector<std::string>> commands;
-        if (has_dnf) commands.push_back(dnf);
-        if (has_flatpak) commands.push_back(flatpak);
+        struct Command { bool as_root; std::vector<std::string> args; };
+        std::vector<Command> commands;
+        if (has_dnf) commands.push_back({true, dnf});
+        if (has_flatpak) commands.push_back({false, flatpak});
 
         std::string failure;
         if (commands.empty()) {
             failure = "Ce composant sera installé avec la mise à jour qui en a besoin.";
         }
         for (size_t step = 0; step < commands.size(); ++step) {
-            std::string last_error;
-
-            // Lire jusqu'au bout : arrêter la lecture pourrait interrompre une transaction en cours
-            const int code = core::run_process(commands[step], [&](const std::string& line) {
-                if (line.rfind("PROGRESS:ERROR:", 0) == 0) {
-                    last_error = line.substr(15);
-                    return;
+            const auto result = core::run_abpm(commands[step].as_root, commands[step].args,
+                                               [&](int percent, const std::string& message) {
+                {
+                    std::lock_guard<std::mutex> lock(m_progress_mutex);
+                    // Une seule barre pour toutes les commandes
+                    m_current_progress.percentage = static_cast<int>((step * 100 + percent) / commands.size());
+                    m_current_progress.status_message = message;
                 }
-                if (line.rfind("PROGRESS:", 0) != 0) return;
-                const auto sep = line.find(':', 9);
-                if (sep == std::string::npos) return;
-                try {
-                    const int pct = std::clamp(std::stoi(line.substr(9, sep - 9)), 0, 100);
-                    {
-                        std::lock_guard<std::mutex> lock(m_progress_mutex);
-                        // Une seule barre pour toutes les commandes
-                        m_current_progress.percentage =
-                            static_cast<int>((step * 100 + pct) / commands.size());
-                        m_current_progress.status_message = line.substr(sep + 1);
-                    }
-                    m_progress_dispatcher.emit();
-                } catch (...) {}
+                m_progress_dispatcher.emit();
             });
-
-            // Le code de sortie décide : un message d'erreur seul (script RPM...) n'est pas un échec
-            if (code == 0) continue;
-            const bool cancelled = (code == 126); // fenêtre du mot de passe fermée
-            if (!failure.empty()) failure += " ";
-            if (cancelled) {
-                failure += "Autorisation administrateur annulée.";
-            } else if (!last_error.empty()) {
-                failure += last_error;
-            } else if (code == 127) {
-                failure += "Autorisation administrateur refusée, ou abpm introuvable.";
-            } else {
-                failure += "Échec de la mise à jour (code " + std::to_string(code) + ").";
-            }
-            if (cancelled) break;
+            if (result.ok) continue;
+            failure += (failure.empty() ? "" : " ") + result.error;
+            if (result.cancelled) break;
         }
 
         if (!failure.empty()) {
@@ -497,8 +473,8 @@ void UpdatesPage::send_update_notification(const std::string& text) {
         } catch (...) {}
     }
 
-    std::string fallback = "notify-send -i software-update-available-symbolic \"Mise à jour terminée\" \"" + text + "\" >/dev/null 2>&1 &";
-    system(fallback.c_str());
+    core::start_process({"notify-send", "-i", "software-update-available-symbolic", "--",
+                         "Mise à jour terminée", text});
 }
 
 Gtk::Separator* UpdatesPage::create_separator() {

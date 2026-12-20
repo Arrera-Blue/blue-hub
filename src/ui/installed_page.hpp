@@ -1,8 +1,10 @@
 #pragma once
 
+#include <atomic>
 #include <gtkmm.h>
 #include <vector>
 #include <mutex>
+#include <string>
 #include <memory>
 #include <thread>
 #include "core/abpm_service.hpp"
@@ -39,6 +41,8 @@ private:
     void on_change_icon(const core::InstalledApp& app);
     void on_uninstall_requested(const core::InstalledApp& app);
     void render_app_list();
+    // À appeler depuis m_install_thread : lance abpm et met à jour la bannière jusqu'au résultat
+    void run_operation(bool as_root, const std::vector<std::string>& args, const std::string& success_message);
     void on_install_progress_updated();
     void send_install_notification(const std::string& app_name);
     void send_uninstall_notification(const std::string& app_name);
@@ -62,7 +66,7 @@ private:
     std::mutex m_install_mutex;
     Glib::Dispatcher m_install_dispatcher;
     std::thread m_install_thread;
-    bool m_is_installing{false};
+    std::atomic<bool> m_is_installing{false};
 
     Gtk::Box m_user_header_box{Gtk::Orientation::HORIZONTAL};
     Gtk::Label m_user_count_label;

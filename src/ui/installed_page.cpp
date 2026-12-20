@@ -1,4 +1,5 @@
 #include "installed_page.hpp"
+#include "core/process.hpp"
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -491,120 +492,43 @@ void InstalledPage::start_installation(const core::DiscoverApp& app) {
     }
 
     m_install_thread = std::thread([this, app]() {
-        std::string target = !app.package.empty() ? app.package : app.id;
-        std::string cmd;
+        const std::string target = !app.package.empty() ? app.package : app.id;
 
-        // Choix de la commande :
-        // Flatpak utilise libflatpak (avec SystemHelper de Flatpak) et s'exécute sans pkexec.
-        // DNF/RPM modifie les fichiers système (/usr) et requiert les droits administrateur (pkexec).
-        // AppImage et Archive s'installent dans l'espace utilisateur sans pkexec.
-        if (app.source == "flatpak") {
-            cmd = "abpm install -y --progress --flatpak \"" + target + "\" 2>&1";
-        } else if (app.source == "dnf" || app.source == "rpm") {
-            cmd = "pkexec abpm install -y --progress --dnf \"" + target + "\" 2>&1";
-        } else if (app.source == "appimage" || app.source == "archive") {
-            cmd = "abpm install -y --progress \"" + target + "\" 2>&1";
-        } else {
-            cmd = "abpm install -y --progress \"" + target + "\" 2>&1";
-        }
+        // Flatpak utilise libflatpak (avec le SystemHelper de Flatpak), donc sans pkexec.
+        // DNF modifie les fichiers du système et demande les droits administrateur.
+        // Les AppImage et archives s'installent dans l'espace de l'utilisateur.
+        const bool is_dnf = (app.source == "dnf" || app.source == "rpm");
+        std::vector<std::string> args{"install", "-y", "--progress"};
+        if (is_dnf) args.push_back("--dnf");
+        if (app.source == "flatpak") args.push_back("--flatpak");
+        args.insert(args.end(), {"--", target});
+        run_operation(is_dnf, args, "Installation terminée avec succès !");
+    });
+}
 
-        g_print("[InstalledPage] Commande d'installation : %s\n", cmd.c_str());
-
-        FILE* pipe = popen(cmd.c_str(), "r");
-        if (!pipe) {
-            {
-                std::lock_guard<std::mutex> lock(m_install_mutex);
-                m_current_install.is_error = true;
-                m_current_install.error_message = "Impossible de lancer le processus d'installation.";
-            }
-            m_install_dispatcher.emit();
-            m_is_installing = false;
-            return;
-        }
-
-        char buffer[1024];
-        bool has_finished = false;
-        while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-            std::string line(buffer);
-            while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
-                line.pop_back();
-            }
-
-            if (line.rfind("PROGRESS:ERROR:", 0) == 0) {
-                std::string err = line.substr(15);
-                {
-                    std::lock_guard<std::mutex> lock(m_install_mutex);
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = err;
-                }
-                m_install_dispatcher.emit();
-                break;
-            } else if (line.find("Relancez avec sudo") != std::string::npos ||
-                       line.find("privilèges administrateur") != std::string::npos ||
-                       line.find("privileges administrateur") != std::string::npos) {
-                {
-                    std::lock_guard<std::mutex> lock(m_install_mutex);
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = "Droits administrateur requis pour cette installation.";
-                }
-                m_install_dispatcher.emit();
-                break;
-            } else if (line.find("Erreur lors de l") != std::string::npos ||
-                       line.rfind("[ERREUR]", 0) == 0) {
-                {
-                    std::lock_guard<std::mutex> lock(m_install_mutex);
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = line;
-                }
-                m_install_dispatcher.emit();
-                break;
-            } else if (line.rfind("PROGRESS:", 0) == 0) {
-                auto first_colon = line.find(':', 9);
-                if (first_colon != std::string::npos) {
-                    std::string pct_str = line.substr(9, first_colon - 9);
-                    std::string msg = line.substr(first_colon + 1);
-                    try {
-                        int pct = std::stoi(pct_str);
-                        {
-                            std::lock_guard<std::mutex> lock(m_install_mutex);
-                            m_current_install.percentage = pct;
-                            m_current_install.status_message = msg;
-                            if (pct >= 100) {
-                                m_current_install.is_finished = true;
-                                has_finished = true;
-                            }
-                        }
-                        m_install_dispatcher.emit();
-                    } catch (...) {}
-                }
-            } else {
-                g_print("[abpm stdout] %s\n", line.c_str());
-            }
-        }
-
-        int exit_code = pclose(pipe);
-        int term_code = WEXITSTATUS(exit_code);
-        g_print("[InstalledPage] Fin de commande, code: %d\n", term_code);
-
+void InstalledPage::run_operation(bool as_root, const std::vector<std::string>& args, const std::string& success_message) {
+    const auto result = core::run_abpm(as_root, args, [this](int percent, const std::string& message) {
         {
             std::lock_guard<std::mutex> lock(m_install_mutex);
-            if (!m_current_install.is_error) {
-                if (term_code == 0 || has_finished) {
-                    m_current_install.percentage = 100;
-                    m_current_install.status_message = "Installation terminée avec succès !";
-                    m_current_install.is_finished = true;
-                } else if (term_code == 126 || term_code == 127) {
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = "Autorisation administrateur refusée ou annulée.";
-                } else {
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = "L'installation a échoué (code " + std::to_string(term_code) + ").";
-                }
-            }
+            m_current_install.percentage = percent;
+            m_current_install.status_message = message;
         }
         m_install_dispatcher.emit();
-        m_is_installing = false;
     });
+
+    {
+        std::lock_guard<std::mutex> lock(m_install_mutex);
+        if (result.ok) {
+            m_current_install.percentage = 100;
+            m_current_install.status_message = success_message;
+            m_current_install.is_finished = true;
+        } else {
+            m_current_install.is_error = true;
+            m_current_install.error_message = result.error;
+        }
+    }
+    m_is_installing = false;
+    m_install_dispatcher.emit();
 }
 
 void InstalledPage::on_install_progress_updated() {
@@ -674,8 +598,8 @@ void InstalledPage::send_install_notification(const std::string& app_name) {
         } catch (...) {}
     }
 
-    std::string fallback = "notify-send -i software-installed-symbolic \"Installation terminée\" \"" + app_name + " est prête à être utilisée.\" >/dev/null 2>&1 &";
-    system(fallback.c_str());
+    core::start_process({"notify-send", "-i", "software-installed-symbolic", "--",
+                         "Installation terminée", app_name + " est prête à être utilisée."});
 }
 
 void InstalledPage::send_uninstall_notification(const std::string& app_name) {
@@ -699,8 +623,8 @@ void InstalledPage::send_uninstall_notification(const std::string& app_name) {
         } catch (...) {}
     }
 
-    std::string fallback = "notify-send -i user-trash-symbolic \"Désinstallation terminée\" \"" + app_name + " a été désinstallée avec succès.\" >/dev/null 2>&1 &";
-    system(fallback.c_str());
+    core::start_process({"notify-send", "-i", "user-trash-symbolic", "--",
+                         "Désinstallation terminée", app_name + " a été désinstallée avec succès."});
 }
 
 void InstalledPage::start_local_installation(const std::string& file_path, const std::string& type, const std::string& icon_path, bool as_system) {
@@ -751,124 +675,18 @@ void InstalledPage::start_local_installation(const std::string& file_path, const
     }
 
     m_install_thread = std::thread([this, file_path, type, icon_path, as_system]() {
-        std::string cmd;
-        std::string prefix = as_system ? "pkexec " : "";
-        std::string scope_flag = as_system ? " --system" : " --user";
-
-        if (type == "rpm") {
-            cmd = "pkexec abpm install -y --progress --rpm \"" + file_path + "\" 2>&1";
-        } else if (type == "appimage") {
-            if (!icon_path.empty()) {
-                cmd = prefix + "abpm install -y --progress --appimage \"" + file_path + "\" --icon \"" + icon_path + "\"" + scope_flag + " 2>&1";
-            } else {
-                cmd = prefix + "abpm install -y --progress --appimage \"" + file_path + "\"" + scope_flag + " 2>&1";
-            }
-        } else if (type == "archive") {
-            if (!icon_path.empty()) {
-                cmd = prefix + "abpm install -y --progress --tar \"" + file_path + "\" --icon \"" + icon_path + "\"" + scope_flag + " 2>&1";
-            } else {
-                cmd = prefix + "abpm install -y --progress --tar \"" + file_path + "\"" + scope_flag + " 2>&1";
-            }
+        const bool is_rpm = (type == "rpm");
+        std::vector<std::string> args{"install", "-y", "--progress"};
+        if (is_rpm) {
+            args.push_back("--rpm");
         } else {
-            cmd = prefix + "abpm install -y --progress \"" + file_path + "\"" + scope_flag + " 2>&1";
+            if (type == "appimage") args.push_back("--appimage");
+            if (type == "archive") args.push_back("--tar");
+            if (!icon_path.empty()) args.insert(args.end(), {"--icon", icon_path});
+            args.push_back(as_system ? "--system" : "--user");
         }
-
-        g_print("[InstalledPage] Commande d'installation locale : %s\n", cmd.c_str());
-
-        FILE* pipe = popen(cmd.c_str(), "r");
-        if (!pipe) {
-            {
-                std::lock_guard<std::mutex> lock(m_install_mutex);
-                m_current_install.is_error = true;
-                m_current_install.error_message = "Impossible de lancer le processus d'installation.";
-            }
-            m_install_dispatcher.emit();
-            m_is_installing = false;
-            return;
-        }
-
-        char buffer[1024];
-        bool has_finished = false;
-        while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-            std::string line(buffer);
-            while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
-                line.pop_back();
-            }
-
-            if (line.rfind("PROGRESS:ERROR:", 0) == 0) {
-                std::string err = line.substr(15);
-                {
-                    std::lock_guard<std::mutex> lock(m_install_mutex);
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = err;
-                }
-                m_install_dispatcher.emit();
-                break;
-            } else if (line.find("Relancez avec sudo") != std::string::npos ||
-                       line.find("privilèges administrateur") != std::string::npos ||
-                       line.find("privileges administrateur") != std::string::npos) {
-                {
-                    std::lock_guard<std::mutex> lock(m_install_mutex);
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = "Droits administrateur requis pour cette installation.";
-                }
-                m_install_dispatcher.emit();
-                break;
-            } else if (line.find("Erreur lors de l") != std::string::npos ||
-                       line.rfind("[ERREUR]", 0) == 0) {
-                {
-                    std::lock_guard<std::mutex> lock(m_install_mutex);
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = line;
-                }
-                m_install_dispatcher.emit();
-                break;
-            } else if (line.rfind("PROGRESS:", 0) == 0) {
-                auto first_colon = line.find(':', 9);
-                if (first_colon != std::string::npos) {
-                    std::string pct_str = line.substr(9, first_colon - 9);
-                    std::string msg = line.substr(first_colon + 1);
-                    try {
-                        int pct = std::stoi(pct_str);
-                        {
-                            std::lock_guard<std::mutex> lock(m_install_mutex);
-                            m_current_install.percentage = pct;
-                            m_current_install.status_message = msg;
-                            if (pct >= 100) {
-                                m_current_install.is_finished = true;
-                                has_finished = true;
-                            }
-                        }
-                        m_install_dispatcher.emit();
-                    } catch (...) {}
-                }
-            } else {
-                g_print("[abpm stdout] %s\n", line.c_str());
-            }
-        }
-
-        int exit_code = pclose(pipe);
-        int term_code = WEXITSTATUS(exit_code);
-        g_print("[InstalledPage] Fin d'installation locale, code: %d\n", term_code);
-
-        {
-            std::lock_guard<std::mutex> lock(m_install_mutex);
-            if (!m_current_install.is_error) {
-                if (term_code == 0 || has_finished) {
-                    m_current_install.percentage = 100;
-                    m_current_install.status_message = "Installation terminée avec succès !";
-                    m_current_install.is_finished = true;
-                } else if (term_code == 126 || term_code == 127) {
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = "Autorisation administrateur refusée ou annulée.";
-                } else {
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = "L'installation a échoué (code " + std::to_string(term_code) + ").";
-                }
-            }
-        }
-        m_install_dispatcher.emit();
-        m_is_installing = false;
+        args.insert(args.end(), {"--", file_path});
+        run_operation(is_rpm || as_system, args, "Installation terminée avec succès !");
     });
 }
 
@@ -965,135 +783,17 @@ void InstalledPage::start_uninstallation(const core::InstalledApp& app) {
             }
         }
 
-        std::string cmd;
+        std::vector<std::string> args{"remove", "-y", "--progress"};
         if (app.source == "flatpak") {
-            cmd = "abpm remove -y --progress --flatpak \"" + target + "\" 2>&1";
+            args.push_back("--flatpak");
+            needs_pkexec = false;
         } else if (app.source == "dnf" || app.source == "rpm") {
-            cmd = "pkexec abpm remove -y --progress --dnf \"" + target + "\" 2>&1";
-        } else if (needs_pkexec || app.is_system) {
-            cmd = "pkexec abpm remove -y --progress --system \"" + target + "\" 2>&1";
+            args.push_back("--dnf");
         } else {
-            cmd = "abpm remove -y --progress --user \"" + target + "\" 2>&1";
+            args.push_back(needs_pkexec ? "--system" : "--user");
         }
-
-        g_print("[InstalledPage] Commande de désinstallation : %s\n", cmd.c_str());
-
-        // Progression initiale indicative pour les formats n'émettant pas de balises PROGRESS:
-        if (app.source == "archive" || app.source == "appimage") {
-            {
-                std::lock_guard<std::mutex> lock(m_install_mutex);
-                m_current_install.percentage = 35;
-                m_current_install.status_message = "Suppression des fichiers en cours...";
-            }
-            m_install_dispatcher.emit();
-        }
-
-        FILE* pipe = popen(cmd.c_str(), "r");
-        if (!pipe) {
-            {
-                std::lock_guard<std::mutex> lock(m_install_mutex);
-                m_current_install.is_error = true;
-                m_current_install.error_message = "Impossible de lancer le processus de désinstallation.";
-            }
-            m_install_dispatcher.emit();
-            m_is_installing = false;
-            return;
-        }
-
-        char buffer[1024];
-        bool has_finished = false;
-        while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-            std::string line(buffer);
-            while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
-                line.pop_back();
-            }
-
-            if (line.rfind("PROGRESS:ERROR:", 0) == 0) {
-                std::string err = line.substr(15);
-                {
-                    std::lock_guard<std::mutex> lock(m_install_mutex);
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = err;
-                }
-                m_install_dispatcher.emit();
-                break;
-            } else if (line.find("Relancez avec sudo") != std::string::npos ||
-                       line.find("privilèges administrateur") != std::string::npos ||
-                       line.find("privileges administrateur") != std::string::npos) {
-                {
-                    std::lock_guard<std::mutex> lock(m_install_mutex);
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = "Droits administrateur requis pour supprimer cette application.";
-                }
-                m_install_dispatcher.emit();
-                break;
-            } else if (line.find("Erreur lors de la") != std::string::npos ||
-                       line.rfind("[ERREUR]", 0) == 0) {
-                {
-                    std::lock_guard<std::mutex> lock(m_install_mutex);
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = line;
-                }
-                m_install_dispatcher.emit();
-                break;
-            } else if (line.find("désinstallée avec succès") != std::string::npos ||
-                       line.find("désinstallé avec succès") != std::string::npos ||
-                       line.find("supprimée avec succès") != std::string::npos ||
-                       line.find("supprimé avec succès") != std::string::npos) {
-                {
-                    std::lock_guard<std::mutex> lock(m_install_mutex);
-                    m_current_install.percentage = 100;
-                    m_current_install.status_message = "Désinstallation terminée avec succès !";
-                    m_current_install.is_finished = true;
-                    has_finished = true;
-                }
-                m_install_dispatcher.emit();
-            } else if (line.rfind("PROGRESS:", 0) == 0) {
-                auto first_colon = line.find(':', 9);
-                if (first_colon != std::string::npos) {
-                    std::string pct_str = line.substr(9, first_colon - 9);
-                    std::string msg = line.substr(first_colon + 1);
-                    try {
-                        int pct = std::stoi(pct_str);
-                        {
-                            std::lock_guard<std::mutex> lock(m_install_mutex);
-                            m_current_install.percentage = pct;
-                            m_current_install.status_message = msg;
-                            if (pct >= 100) {
-                                m_current_install.is_finished = true;
-                                has_finished = true;
-                            }
-                        }
-                        m_install_dispatcher.emit();
-                    } catch (...) {}
-                }
-            } else {
-                g_print("[abpm stdout] %s\n", line.c_str());
-            }
-        }
-
-        int exit_code = pclose(pipe);
-        int term_code = WEXITSTATUS(exit_code);
-        g_print("[InstalledPage] Fin de désinstallation, code: %d\n", term_code);
-
-        {
-            std::lock_guard<std::mutex> lock(m_install_mutex);
-            if (!m_current_install.is_error) {
-                if (has_finished || term_code == 0) {
-                    m_current_install.percentage = 100;
-                    m_current_install.status_message = "Désinstallation terminée avec succès !";
-                    m_current_install.is_finished = true;
-                } else if (term_code == 126 || term_code == 127) {
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = "Autorisation administrateur refusée ou annulée.";
-                } else {
-                    m_current_install.is_error = true;
-                    m_current_install.error_message = "La désinstallation a échoué (code " + std::to_string(term_code) + ").";
-                }
-            }
-        }
-        m_install_dispatcher.emit();
-        m_is_installing = false;
+        args.insert(args.end(), {"--", target});
+        run_operation(needs_pkexec, args, "Désinstallation terminée avec succès !");
     });
 }
 

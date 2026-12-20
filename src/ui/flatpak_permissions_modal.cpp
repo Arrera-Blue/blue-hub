@@ -1,4 +1,5 @@
 #include "flatpak_permissions_modal.hpp"
+#include "core/process.hpp"
 #include <sstream>
 #include <unordered_set>
 #include <cstdlib>
@@ -305,29 +306,29 @@ Gtk::ListBoxRow* FlatpakPermissionsModal::create_perm_row(const FlatpakPermissio
 }
 
 void FlatpakPermissionsModal::apply_permission(const FlatpakPermissionDef& perm, bool enable) {
-    std::string arg;
+    std::vector<std::string> args{"flatpak", "override", "--user"};
     if (perm.category == "shared") {
-        arg = enable ? "--share=" + perm.flatpak_flag : "--unshare=" + perm.flatpak_flag;
+        args.push_back(enable ? "--share=" + perm.flatpak_flag : "--unshare=" + perm.flatpak_flag);
     } else if (perm.category == "sockets") {
         if (perm.key == "x11") {
-            arg = enable ? "--socket=fallback-x11" : "--nosocket=fallback-x11 --nosocket=x11";
+            if (enable) args.push_back("--socket=fallback-x11");
+            else args.insert(args.end(), {"--nosocket=fallback-x11", "--nosocket=x11"});
         } else {
-            arg = enable ? "--socket=" + perm.flatpak_flag : "--nosocket=" + perm.flatpak_flag;
+            args.push_back(enable ? "--socket=" + perm.flatpak_flag : "--nosocket=" + perm.flatpak_flag);
         }
     } else if (perm.category == "devices") {
-        arg = enable ? "--device=" + perm.flatpak_flag : "--nodevice=" + perm.flatpak_flag;
+        args.push_back(enable ? "--device=" + perm.flatpak_flag : "--nodevice=" + perm.flatpak_flag);
     } else if (perm.category == "filesystems") {
-        arg = enable ? "--filesystem=" + perm.flatpak_flag : "--nofilesystem=" + perm.flatpak_flag;
+        args.push_back(enable ? "--filesystem=" + perm.flatpak_flag : "--nofilesystem=" + perm.flatpak_flag);
     }
 
-    std::string cmd = "flatpak override --user " + arg + " " + m_current_app.id;
-    std::system(cmd.c_str());
+    args.push_back(m_current_app.id);
+    core::run_process(args);
     m_current_states[perm.key] = enable;
 }
 
 void FlatpakPermissionsModal::reset_permissions() {
-    std::string cmd = "flatpak override --user --reset " + m_current_app.id;
-    std::system(cmd.c_str());
+    core::run_process({"flatpak", "override", "--user", "--reset", m_current_app.id});
     reload_permissions();
 }
 
