@@ -86,7 +86,8 @@ public:
     static bool set_app_icon(const std::string& package, const std::string& icon_path, bool is_system = false);
     static bool uninstall_app(const std::string& package, const std::string& source);
     static void invalidate_installed_cache();
-    static std::vector<UpdateItem> get_available_updates(bool force_refresh = false);
+    // failed passe à true si la recherche a échoué : la liste peut alors être incomplète ou vide
+    static std::vector<UpdateItem> get_available_updates(bool force_refresh = false, bool* failed = nullptr);
     static bool is_update_available(const std::string& id, const std::string& package, UpdateItem& out_update);
     static void invalidate_updates_cache();
 

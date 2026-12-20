@@ -73,6 +73,7 @@ private:
 
     // Gestion asynchrone des données
     std::vector<core::UpdateItem> m_updates;
+    bool m_check_failed{false};
     std::mutex m_mutex;
     Glib::Dispatcher m_dispatcher;
     std::thread m_fetch_thread;

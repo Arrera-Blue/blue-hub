@@ -725,7 +725,7 @@ bool AbpmService::uninstall_app(const std::string& package, const std::string& s
     }
 }
 
-std::vector<UpdateItem> AbpmService::get_available_updates(bool force_refresh) {
+std::vector<UpdateItem> AbpmService::get_available_updates(bool force_refresh, bool* failed) {
     if (!force_refresh) {
         std::lock_guard<std::mutex> lock(s_updates_mutex);
         if (s_has_updates_cache) {
@@ -743,17 +743,20 @@ std::vector<UpdateItem> AbpmService::get_available_updates(bool force_refresh) {
         Glib::spawn_command_line_sync("abpm check --json", &stdout_data, &stderr_data, &exit_status);
     } catch (const Glib::Error& ex) {
         std::cerr << "Erreur lors de abpm check --json : " << ex.what() << std::endl;
+        if (failed) *failed = true;
         return updates;
     }
 
-    if (stdout_data.empty()) {
-        return updates;
+    if (exit_status != 0) {
+        std::cerr << "abpm check --json a échoué : " << stderr_data << std::endl;
+        if (failed) *failed = true;
     }
 
     // Extraction du JSON entre le premier '[' et le dernier ']'
     auto start_pos = stdout_data.find('[');
     auto end_pos = stdout_data.rfind(']');
     if (start_pos == std::string::npos || end_pos == std::string::npos || end_pos <= start_pos) {
+        if (failed) *failed = true; // abpm renvoie toujours une liste, même vide
         return updates;
     }
     std::string json_str = stdout_data.substr(start_pos, end_pos - start_pos + 1);

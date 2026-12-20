@@ -6,7 +6,8 @@ Relecture du 14/12/2026. 🔴 grave · 🟠 important · 🟡 qualité. **[test�
 Un commit par étape.
 - [x] **1. Page Mises à jour :** DNF avec `pkexec` et Flatpak sans, lancés séparément et sans shell (`src/core/process.cpp`).
   - [ ] À tester dans la fenêtre : une application seule, une sélection DNF + Flatpak, « Tout mettre à jour », mot de passe annulé.
-- [ ] **2. Faux « système à jour » :** `abpm check --json` doit renvoyer un code d'erreur, et Blue Hub afficher « Vérification incomplète » (les deux projets).
+- [x] **2. Faux « système à jour » :** `abpm check --json` renvoie le code 1 en cas d'échec, et Blue Hub affiche « Vérification incomplète » (les deux projets).
+  - [ ] À tester sans réseau, avec abpm 2026.1.13 installé.
 - [ ] **3. Installation et suppression :** utiliser `run_process`, lire jusqu'au bout, se fier au code de sortie.
 - [ ] **4. Icônes d'archives :** plus de shell ni de dossier temporaire prévisible.
 - [x] **5. Mises à jour automatiques :** lues avec `abpm config list --json`, modifiées avec `pkexec /usr/bin/abpm config set`, avec choix de la fréquence.

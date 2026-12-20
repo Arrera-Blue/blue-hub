@@ -170,9 +170,11 @@ void UpdatesPage::reload_updates() {
     if (m_fetch_thread.joinable()) m_fetch_thread.detach();
 
     m_fetch_thread = std::thread([this]() {
-        auto list = core::AbpmService::get_available_updates(true);
+        bool failed = false;
+        auto list = core::AbpmService::get_available_updates(true, &failed);
         {
             std::lock_guard<std::mutex> lock(m_mutex);
+            m_check_failed = failed;
             m_updates = std::move(list);
         }
         m_dispatcher.emit();
@@ -189,9 +191,11 @@ void UpdatesPage::render_updates() {
     std::vector<core::UpdateItem> apps;
     std::vector<core::UpdateItem> utils;
     std::vector<core::UpdateItem> sys;
+    bool check_failed = false;
 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        check_failed = m_check_failed;
         for (const auto& it : m_updates) {
             if (it.category == "app") apps.push_back(it);
             else if (it.category == "utility") utils.push_back(it);
@@ -201,7 +205,9 @@ void UpdatesPage::render_updates() {
 
     size_t total = apps.size() + utils.size() + sys.size();
     if (total == 0) {
-        m_status_label.set_label("Votre système est à jour");
+        m_status_label.set_label(check_failed
+            ? "Vérification incomplète : vérifiez la connexion, puis réessayez"
+            : "Votre système est à jour");
         m_btn_update_all.set_sensitive(false);
         m_apps_section_box.set_visible(false);
         m_utils_section_box.set_visible(false);
@@ -210,7 +216,8 @@ void UpdatesPage::render_updates() {
     }
 
     m_btn_update_all.set_sensitive(true);
-    m_status_label.set_label(std::to_string(total) + " mise(s) à jour disponible(s)");
+    m_status_label.set_label(std::to_string(total) + " mise(s) à jour disponible(s)" +
+                             (check_failed ? " (vérification incomplète)" : ""));
 
     // Remplissage Section Applications
     if (!apps.empty()) {
