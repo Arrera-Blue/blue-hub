@@ -22,6 +22,7 @@ add_executable(blue-hub
     src/main.cpp
     src/core/flathub_service.cpp
     src/core/abpm_service.cpp
+    src/core/process.cpp
     src/ui/main_window.cpp
     src/ui/app_details_modal.cpp
     src/ui/discover_page.cpp

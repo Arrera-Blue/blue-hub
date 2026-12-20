@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <gtkmm.h>
 #include <vector>
 #include <mutex>
@@ -27,7 +28,7 @@ public:
 
 private:
     void render_updates();
-    void start_update(const std::vector<core::UpdateItem>& items, const std::string& title);
+    void start_update(const std::vector<core::UpdateItem>& items, const std::string& title, bool everything = false);
     void on_update_progress_updated();
     void send_update_notification(const std::string& text);
 
@@ -81,7 +82,7 @@ private:
     std::mutex m_progress_mutex;
     Glib::Dispatcher m_progress_dispatcher;
     std::thread m_update_thread;
-    bool m_is_updating{false};
+    std::atomic<bool> m_is_updating{false};
 };
 
 } // namespace bluehub::ui

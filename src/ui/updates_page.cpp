@@ -1,4 +1,5 @@
 #include "updates_page.hpp"
+#include "core/process.hpp"
 #include <cstdio>
 #include <filesystem>
 #include <algorithm>
@@ -73,7 +74,7 @@ UpdatesPage::UpdatesPage() {
             std::lock_guard<std::mutex> lock(m_mutex);
             all_items = m_updates;
         }
-        start_update(all_items, "Mise à jour globale du système");
+        start_update(all_items, "Mise à jour globale du système", true);
     });
 
     m_header_box.append(m_status_label);
@@ -322,7 +323,7 @@ void UpdatesPage::start_single_update(const core::UpdateItem& item) {
     start_update({item}, "Mise à jour de " + item.name);
 }
 
-void UpdatesPage::start_update(const std::vector<core::UpdateItem>& items, const std::string& title) {
+void UpdatesPage::start_update(const std::vector<core::UpdateItem>& items, const std::string& title, bool everything) {
     if (m_is_updating) return;
     if (items.empty()) return;
     m_is_updating = true;
@@ -345,97 +346,80 @@ void UpdatesPage::start_update(const std::vector<core::UpdateItem>& items, const
 
     if (m_update_thread.joinable()) m_update_thread.detach();
 
-    m_update_thread = std::thread([this, items, title]() {
+    m_update_thread = std::thread([this, items, everything]() {
+        // DNF et Flatpak sont lancés séparément : seuls les éléments choisis sont mis à jour,
+        // et Flatpak sans pkexec, sinon les applications de l'utilisateur ne sont pas vues.
+        // Les noms viennent après "--" : ils ne peuvent pas être lus comme des options.
+        std::vector<std::string> dnf{"pkexec", "/usr/bin/abpm", "update", "-y", "--progress", "--dnf", "--"};
+        std::vector<std::string> flatpak{"abpm", "update", "-y", "--progress", "--flatpak", "--"};
         bool has_dnf = false;
         bool has_flatpak = false;
-        std::vector<std::string> dnf_pkgs;
-        std::vector<std::string> flatpak_pkgs;
-
         for (const auto& it : items) {
-            if (it.source == "flatpak") {
-                has_flatpak = true;
-                flatpak_pkgs.push_back(it.package);
-            } else {
-                has_dnf = true;
-                dnf_pkgs.push_back(it.package);
-            }
+            const bool is_flatpak = (it.source == "flatpak");
+            // Nouvelle dépendance : pas encore installée, abpm l'ajoute lui-même
+            if (!everything && !is_flatpak && it.current_version == "nouveau") continue;
+            (is_flatpak ? has_flatpak : has_dnf) = true;
+            // Sans nom, abpm met tout à jour
+            if (!everything) (is_flatpak ? flatpak : dnf).push_back(it.package);
         }
 
-        std::vector<std::string> commands;
-        if (has_dnf && has_flatpak) {
-            commands.push_back("pkexec abpm update -y --progress 2>&1");
-        } else if (has_dnf) {
-            std::string cmd = "pkexec abpm update -y --progress --dnf ";
-            for (const auto& p : dnf_pkgs) cmd += "\"" + p + "\" ";
-            cmd += "2>&1";
-            commands.push_back(cmd);
-        } else if (has_flatpak) {
-            std::string cmd = "abpm update -y --progress --flatpak ";
-            for (const auto& p : flatpak_pkgs) cmd += "\"" + p + "\" ";
-            cmd += "2>&1";
-            commands.push_back(cmd);
+        std::vector<std::vector<std::string>> commands;
+        if (has_dnf) commands.push_back(dnf);
+        if (has_flatpak) commands.push_back(flatpak);
+
+        std::string failure;
+        if (commands.empty()) {
+            failure = "Ce composant sera installé avec la mise à jour qui en a besoin.";
         }
+        for (size_t step = 0; step < commands.size(); ++step) {
+            std::string last_error;
 
-        bool success = true;
-        for (const auto& cmd : commands) {
-            g_print("[UpdatesPage] Commande : %s\n", cmd.c_str());
-            FILE* pipe = popen(cmd.c_str(), "r");
-            if (!pipe) {
-                success = false;
-                break;
-            }
-
-            char buffer[1024];
-            while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-                std::string line(buffer);
-                while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
-
+            // Lire jusqu'au bout : arrêter la lecture pourrait interrompre une transaction en cours
+            const int code = core::run_process(commands[step], [&](const std::string& line) {
                 if (line.rfind("PROGRESS:ERROR:", 0) == 0) {
-                    std::string err = line.substr(15);
+                    last_error = line.substr(15);
+                    return;
+                }
+                if (line.rfind("PROGRESS:", 0) != 0) return;
+                const auto sep = line.find(':', 9);
+                if (sep == std::string::npos) return;
+                try {
+                    const int pct = std::clamp(std::stoi(line.substr(9, sep - 9)), 0, 100);
                     {
                         std::lock_guard<std::mutex> lock(m_progress_mutex);
-                        m_current_progress.is_error = true;
-                        m_current_progress.error_message = err;
+                        // Une seule barre pour toutes les commandes
+                        m_current_progress.percentage =
+                            static_cast<int>((step * 100 + pct) / commands.size());
+                        m_current_progress.status_message = line.substr(sep + 1);
                     }
                     m_progress_dispatcher.emit();
-                    success = false;
-                    break;
-                } else if (line.rfind("PROGRESS:", 0) == 0) {
-                    auto sep = line.find(':', 9);
-                    if (sep != std::string::npos) {
-                        try {
-                            int pct = std::stoi(line.substr(9, sep - 9));
-                            std::string msg = line.substr(sep + 1);
-                            {
-                                std::lock_guard<std::mutex> lock(m_progress_mutex);
-                                m_current_progress.percentage = pct;
-                                m_current_progress.status_message = msg;
-                            }
-                            m_progress_dispatcher.emit();
-                        } catch (...) {}
-                    }
-                }
-            }
+                } catch (...) {}
+            });
 
-            int exit_code = pclose(pipe);
-            int term = WEXITSTATUS(exit_code);
-            if (term != 0 && success) {
-                if (term == 126 || term == 127) {
-                    std::lock_guard<std::mutex> lock(m_progress_mutex);
-                    m_current_progress.is_error = true;
-                    m_current_progress.error_message = "Autorisation administrateur annulée.";
-                } else {
-                    std::lock_guard<std::mutex> lock(m_progress_mutex);
-                    m_current_progress.is_error = true;
-                    m_current_progress.error_message = "Échec de la mise à jour (code " + std::to_string(term) + ").";
-                }
-                success = false;
-                m_progress_dispatcher.emit();
-                break;
+            // Le code de sortie décide : un message d'erreur seul (script RPM...) n'est pas un échec
+            if (code == 0) continue;
+            const bool cancelled = (code == 126); // fenêtre du mot de passe fermée
+            if (!failure.empty()) failure += " ";
+            if (cancelled) {
+                failure += "Autorisation administrateur annulée.";
+            } else if (!last_error.empty()) {
+                failure += last_error;
+            } else if (code == 127) {
+                failure += "Autorisation administrateur refusée, ou abpm introuvable.";
+            } else {
+                failure += "Échec de la mise à jour (code " + std::to_string(code) + ").";
             }
+            if (cancelled) break;
         }
 
-        if (success) {
+        if (!failure.empty()) {
+            {
+                std::lock_guard<std::mutex> lock(m_progress_mutex);
+                m_current_progress.is_error = true;
+                m_current_progress.error_message = failure;
+            }
+            m_progress_dispatcher.emit();
+        } else {
             {
                 std::lock_guard<std::mutex> lock(m_progress_mutex);
                 m_current_progress.percentage = 100;
@@ -459,6 +443,7 @@ void UpdatesPage::on_update_progress_updated() {
         m_progress_status_label.set_text("Erreur : " + progress.error_message);
         m_progress_pct_label.set_text("Échec");
         m_is_updating = false;
+        reload_updates(); // une partie des mises à jour a pu être appliquée
         Glib::signal_timeout().connect_once([this]() {
             if (!m_is_updating) m_progress_card.set_visible(false);
         }, 5000);
