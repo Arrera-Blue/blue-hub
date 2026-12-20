@@ -66,7 +66,8 @@ C'est le pont central entre l'interface et le système d'exploitation.
   4. Pruning technique : Masque les dépôts de débogage (`-debuginfo`) et sources (`-source`).
 * `set_repo_enabled(repo_id, type, enabled)` : Appelle `abpm repo enable/disable` avec repli `dnf config-manager`.
 * `add_rpm_repo(url_or_path)` : Appelle `abpm repo add` avec repli `dnf config-manager addrepo`.
-* `get_auto_update_enabled()` / `set_auto_update_enabled()` : Interroge `abpm config get auto-update` et synchronise avec `~/.config/blue-hub/settings.json`.
+* `get_auto_update_settings()` : Lit l'état réel et la fréquence avec `abpm config list --json`.
+* `set_auto_update_setting(key, value)` : Modifie `auto-update` ou `auto-update-frequency` avec `pkexec /usr/bin/abpm config set`, et renvoie le message d'erreur éventuel.
 * `extract_archive_icons(archive_path)` : Analyse les archives compressées (`tar` / `unzip`) pour extraire automatiquement les icônes applicatives (`.png` / `.svg`) dans `/tmp/blue-hub/cache/archive_icons/`.
 
 ---

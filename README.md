@@ -35,7 +35,7 @@
 * **Progression temps réel** : Écoute en continu du flux `PROGRESS:` émis par `abpm`.
 
 ### ⚙️ 4. Préférences et Dépôts logiciels
-* **Mises à jour automatiques** : Activées par défaut, contrôlées directement via `abpm config set auto-update`.
+* **Mises à jour automatiques** : Activées par défaut, avec choix de la fréquence (jour, semaine, mois), réglées via `abpm config set` (mot de passe administrateur demandé).
 * **Dépôts logiciels tiers** : Activation, désactivation et ajout de dépôts RPM (URL ou fichier `.repo`) via un bouton dédié.
 * **Dépôts système protégés** : Fedora, COPR Arrera Blue et Flatpak sont identifiés avec un badge **PROTÉGÉ** et sécurisés contre toute désactivation accidentelle.
 * **Dépôts de test & expérimentaux** : Relégués en bas d'interface avec bannière d'alerte et dialogue de confirmation sécurisé lors de l'activation.

@@ -5,6 +5,14 @@
 
 namespace bluehub::ui {
 
+namespace {
+
+// Même ordre que la liste affichée
+const std::vector<std::string> FREQUENCIES = {"daily", "weekly", "monthly"};
+const std::vector<Glib::ustring> FREQUENCY_LABELS = {"Tous les jours", "Toutes les semaines", "Tous les mois"};
+
+} // anonymous namespace
+
 PreferencesModal::PreferencesModal(Gtk::Window& parent) {
     set_transient_for(parent);
     set_modal(true);
@@ -85,15 +93,34 @@ PreferencesModal::PreferencesModal(Gtk::Window& parent) {
 
     m_switch_auto_update.set_valign(Gtk::Align::CENTER);
     m_switch_auto_update.set_cursor("pointer");
-    m_switch_auto_update.set_active(core::AbpmService::get_auto_update_enabled());
+    m_switch_auto_update.set_sensitive(false); // jusqu'à la lecture du réglage
     m_switch_auto_update.property_active().signal_changed().connect([this]() {
         if (!m_is_updating_ui) {
-            core::AbpmService::set_auto_update_enabled(m_switch_auto_update.get_active());
+            change_auto_update("auto-update", m_switch_auto_update.get_active() ? "true" : "false");
         }
     });
+
+    m_frequency_dropdown.set_model(Gtk::StringList::create(FREQUENCY_LABELS));
+    m_frequency_dropdown.set_valign(Gtk::Align::CENTER);
+    m_frequency_dropdown.set_tooltip_text("Fréquence des mises à jour automatiques");
+    m_frequency_dropdown.set_sensitive(false);
+    m_frequency_dropdown.property_selected().signal_changed().connect([this]() {
+        const auto index = m_frequency_dropdown.get_selected();
+        if (!m_is_updating_ui && index < FREQUENCIES.size()) {
+            change_auto_update("auto-update-frequency", FREQUENCIES[index]);
+        }
+    });
+
+    m_auto_update_card.append(m_frequency_dropdown);
     m_auto_update_card.append(m_switch_auto_update);
     m_auto_update_section.append(m_auto_update_card);
-            m_content_box.append(m_auto_update_section);
+
+    m_auto_update_error.add_css_class("pref-warning-banner");
+    m_auto_update_error.set_halign(Gtk::Align::FILL);
+    m_auto_update_error.set_wrap(true);
+    m_auto_update_error.set_visible(false);
+    m_auto_update_section.append(m_auto_update_error);
+    m_content_box.append(m_auto_update_section);
 
     // Section 2 : Dépôts logiciels tiers (placée en premier)
     m_repos_header_row.set_margin_top(14);
@@ -172,11 +199,50 @@ void PreferencesModal::show_preferences() {
     } else {
         remove_css_class("dark");
     }
-    m_is_updating_ui = true;
-    m_switch_auto_update.set_active(core::AbpmService::get_auto_update_enabled());
-    m_is_updating_ui = false;
+    refresh_auto_update();
     reload_data();
     present();
+}
+
+void PreferencesModal::refresh_auto_update() {
+    run_auto_update_task([]() { return std::string(); });
+}
+
+void PreferencesModal::change_auto_update(const std::string& key, const std::string& value) {
+    run_auto_update_task([key, value]() { return core::AbpmService::set_auto_update_setting(key, value); });
+}
+
+void PreferencesModal::run_auto_update_task(const std::function<std::string()>& task) {
+    m_switch_auto_update.set_sensitive(false);
+    m_frequency_dropdown.set_sensitive(false);
+
+    std::weak_ptr<bool> alive = m_alive;
+    std::thread([this, alive, task]() {
+        const std::string error = task();
+        // Relire dans tous les cas : l'écran montre toujours l'état réel du système
+        const auto settings = core::AbpmService::get_auto_update_settings();
+        Glib::signal_idle().connect_once([this, alive, settings, error]() {
+            if (!alive.expired()) show_auto_update(settings, error);
+        });
+    }).detach();
+}
+
+void PreferencesModal::show_auto_update(const core::AutoUpdateSettings& settings, const std::string& error) {
+    m_is_updating_ui = true;
+    m_switch_auto_update.set_active(settings.enabled);
+    const auto it = std::find(FREQUENCIES.begin(), FREQUENCIES.end(), settings.frequency);
+    if (it != FREQUENCIES.end()) {
+        m_frequency_dropdown.set_selected(static_cast<guint>(it - FREQUENCIES.begin()));
+    }
+    m_is_updating_ui = false;
+
+    m_switch_auto_update.set_sensitive(settings.available);
+    m_frequency_dropdown.set_sensitive(settings.available && settings.enabled);
+
+    const std::string message = !settings.available
+        ? "Réglage indisponible : abpm 2026.1.12 ou plus récent est nécessaire." : error;
+    m_auto_update_error.set_text(message);
+    m_auto_update_error.set_visible(!message.empty());
 }
 
 void PreferencesModal::reload_data() {

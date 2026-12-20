@@ -1,6 +1,8 @@
 #pragma once
 
+#include <functional>
 #include <gtkmm.h>
+#include <memory>
 #include <string>
 #include <vector>
 #include <mutex>
@@ -18,6 +20,12 @@ private:
     void reload_data();
     void on_data_loaded();
     void on_add_repo_clicked();
+
+    // Réglages des mises à jour automatiques, lus et modifiés en arrière-plan
+    void refresh_auto_update();
+    void change_auto_update(const std::string& key, const std::string& value);
+    void run_auto_update_task(const std::function<std::string()>& task);
+    void show_auto_update(const core::AutoUpdateSettings& settings, const std::string& error);
     Gtk::Box* create_repo_card(const core::RepoInfo& repo);
 
     Gtk::Box m_root_box{Gtk::Orientation::VERTICAL, 14};
@@ -37,7 +45,9 @@ private:
     Gtk::Box m_auto_update_section{Gtk::Orientation::VERTICAL, 8};
     Gtk::Label m_auto_update_title{"Mises à jour du système"};
     Gtk::Box m_auto_update_card{Gtk::Orientation::HORIZONTAL, 14};
+    Gtk::DropDown m_frequency_dropdown;
     Gtk::Switch m_switch_auto_update;
+    Gtk::Label m_auto_update_error;
 
     // Section 2 : Dépôts système de base (Protégés)
     Gtk::Box m_protected_section{Gtk::Orientation::VERTICAL, 8};
@@ -63,6 +73,8 @@ private:
     Glib::Dispatcher m_dispatcher;
     std::thread m_load_thread;
     bool m_is_updating_ui{false};
+    // Détruit avec la fenêtre : une tâche qui se termine après ne touche plus à rien
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
 } // namespace bluehub::ui

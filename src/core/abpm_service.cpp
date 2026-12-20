@@ -1,4 +1,5 @@
 #include "abpm_service.hpp"
+#include "core/process.hpp"
 #include <glibmm.h>
 #include <regex>
 #include <sstream>
@@ -1409,53 +1410,38 @@ bool AbpmService::add_rpm_repo(const std::string& repo_url_or_path) {
     }
 }
 
-bool AbpmService::get_auto_update_enabled() {
-    // 1. Interroger la configuration abpm
-    std::string out;
-    int st = 0;
-    try {
-        Glib::spawn_command_line_sync("abpm config get auto-update", &out, nullptr, &st);
-        if (st == 0 && !out.empty()) {
-            if (out.find("false") != std::string::npos) return false;
-            if (out.find("true") != std::string::npos) return true;
-        }
-    } catch (...) {}
+AutoUpdateSettings AbpmService::get_auto_update_settings() {
+    AutoUpdateSettings settings;
+    std::string json;
+    const int code = run_process({"abpm", "config", "list", "--json"},
+                                 [&](const std::string& line) { json += line + "\n"; });
 
-    // 2. Repli vers le fichier local de paramètres
-    const char* home = std::getenv("HOME");
-    if (!home) return true;
+    static const std::regex enabled_regex("\"auto_update\"\\s*:\\s*(true|false)");
+    std::smatch match;
+    if (code != 0 || !std::regex_search(json, match, enabled_regex)) return settings;
 
-    std::string config_path = std::string(home) + "/.config/blue-hub/settings.json";
-    if (!std::filesystem::exists(config_path)) {
-        return true; // Activé par défaut
-    }
-
-    try {
-        std::ifstream file(config_path);
-        std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        if (content.find("\"auto_update\": false") != std::string::npos ||
-            content.find("\"auto_update\":false") != std::string::npos) {
-            return false;
-        }
-    } catch (...) {}
-    return true;
+    settings.available = true;
+    settings.enabled = (match[1] == "true");
+    const std::string frequency = extract_json_field(json, "auto_update_frequency");
+    if (!frequency.empty()) settings.frequency = frequency;
+    return settings;
 }
 
-void AbpmService::set_auto_update_enabled(bool enabled) {
-    const char* home = std::getenv("HOME");
-    if (!home) return;
+std::string AbpmService::set_auto_update_setting(const std::string& key, const std::string& value) {
+    std::string error;
+    const int code = run_process({"pkexec", "/usr/bin/abpm", "config", "set", key, value},
+                                 [&](const std::string& line) {
+        static const std::regex colors("\x1b\\[[0-9;]*m");
+        const std::string text = std::regex_replace(line, colors, "");
+        const std::string tag = "[ERREUR] ";
+        if (text.rfind(tag, 0) == 0) error = text.substr(tag.size());
+    });
 
-    std::string dir = std::string(home) + "/.config/blue-hub";
-    try {
-        std::filesystem::create_directories(dir);
-        std::string config_path = dir + "/settings.json";
-        std::ofstream file(config_path);
-        file << "{\n  \"auto_update\": " << (enabled ? "true" : "false") << "\n}\n";
-    } catch (...) {}
-
-    // Notification éventuelle à abpm si supporté
-    std::string cmd = "abpm config set auto-update " + std::string(enabled ? "true" : "false") + " >/dev/null 2>&1 &";
-    system(cmd.c_str());
+    if (code == 0) return "";
+    if (code == 126) return "Autorisation administrateur annulée : rien n'a été modifié.";
+    if (!error.empty()) return error;
+    if (code == 127) return "Autorisation administrateur refusée, ou abpm introuvable.";
+    return "Le réglage n'a pas pu être enregistré (code " + std::to_string(code) + ").";
 }
 
 } // namespace bluehub::core

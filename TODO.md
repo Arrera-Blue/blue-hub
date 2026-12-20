@@ -9,7 +9,8 @@ Un commit par étape.
 - [ ] **2. Faux « système à jour » :** `abpm check --json` doit renvoyer un code d'erreur, et Blue Hub afficher « Vérification incomplète » (les deux projets).
 - [ ] **3. Installation et suppression :** utiliser `run_process`, lire jusqu'au bout, se fier au code de sortie.
 - [ ] **4. Icônes d'archives :** plus de shell ni de dossier temporaire prévisible.
-- [ ] **5. Mises à jour automatiques :** lire avec `abpm config list --json`, modifier avec `pkexec /usr/bin/abpm config set`, ajouter la fréquence.
+- [x] **5. Mises à jour automatiques :** lues avec `abpm config list --json`, modifiées avec `pkexec /usr/bin/abpm config set`, avec choix de la fréquence.
+  - [ ] À tester dans la fenêtre : activer, changer la fréquence, désactiver, annuler le mot de passe.
 - [ ] **6. Dépôts :** s'arrêter si le mot de passe est annulé, retirer les appels directs à `dnf`.
 - [ ] **7. Version :** nouveau numéro, `Requires: abpm >= 2026.1.13`, documentation.
 
@@ -24,7 +25,7 @@ Un commit par étape.
 ## 🟠 Bugs [lu]
 - [x] **« Mettre à jour les applications » peut mettre à jour tout le système.** Dans `updates_page.cpp`, si la sélection mélange DNF et Flatpak, la commande devient `pkexec abpm update` sans liste de paquets. Lancer deux commandes ciblées.
 - [x] Dans ce même cas, Flatpak est mis à jour en root : les applications installées par l'utilisateur sont oubliées.
-- [ ] **Interrupteur de mise à jour automatique sans effet** : il écrit dans la config utilisateur et le timer `abpm-auto-update.timer` n'existe dans aucun dépôt (voir TODO d'abpm). De plus `get` lit `/etc/abpm/abpm.conf` en premier. Cacher l'option tant que ce n'est pas fait.
+- [x] **Interrupteur de mise à jour automatique sans effet** : il écrit dans la config utilisateur et le timer `abpm-auto-update.timer` n'existe dans aucun dépôt (voir TODO d'abpm). De plus `get` lit `/etc/abpm/abpm.conf` en premier. Cacher l'option tant que ce n'est pas fait.
 - [ ] **Lecture interrompue pendant une transaction** : au premier `PROGRESS:ERROR`, la boucle fait `break` puis `pclose`. abpm émet aussi cette ligne pour un simple script RPM en échec : il peut alors recevoir SIGPIPE en pleine transaction. Continuer à lire jusqu'à la fin. Corrigé dans `updates_page.cpp` ; reste `installed_page.cpp`.
 - [ ] `popen` reçoit un succès dès 100 %, même si le code de sortie est non nul (`term_code == 0 || has_finished`). Se fier au code de sortie.
 - [ ] **Threads détachés qui capturent `this`** (`installed_page`, `updates_page`, `preferences_modal`, `app_details_modal`, `main_window`) : plantage possible si la fenêtre est fermée pendant l'opération. Utiliser `std::jthread` avec arrêt, ou un jeton `weak_ptr`.
