@@ -14,12 +14,14 @@ BuildRequires:  pkgconf-pkg-config
 BuildRequires:  gtkmm4.0-devel
 BuildRequires:  libadwaita-devel
 BuildRequires:  libcurl-devel
+BuildRequires:  libarchive-devel
 BuildRequires:  desktop-file-utils
 
 Requires:       abpm >= 2026.1.10
 Requires:       gtkmm4.0
 Requires:       libadwaita
 Requires:       libcurl
+Requires:       libarchive
 Requires:       hicolor-icon-theme
 
 %description

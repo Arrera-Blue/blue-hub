@@ -50,7 +50,7 @@ Pour garantir une interface fluide à 60 FPS sans blocage de la boucle d'événe
 * **Rôle** : Récupérer les tendances logicielles depuis l'API publique de Flathub.
 * **Endpoint** : `https://flathub.org/api/v2/collection/trending?page=1&per_page=N`
 * **Localisation française** : Envoi de l'en-tête HTTP `Accept-Language: fr-FR,fr;q=0.9` et dictionnaire de secours (`localize_summary`).
-* **Cache local** : Téléchargement et persistance des icônes dans `/tmp/blue-hub/cache/icons/`.
+* **Cache local** : Téléchargement et persistance des icônes dans `~/.cache/blue-hub/icons/`.
 
 ### 3.2. `AbpmService`
 C'est le pont central entre l'interface et le système d'exploitation.
@@ -68,7 +68,7 @@ C'est le pont central entre l'interface et le système d'exploitation.
 * `add_rpm_repo(url_or_path)` : Appelle `abpm repo add` avec repli `dnf config-manager addrepo`.
 * `get_auto_update_settings()` : Lit l'état réel et la fréquence avec `abpm config list --json`.
 * `set_auto_update_setting(key, value)` : Modifie `auto-update` ou `auto-update-frequency` avec `pkexec /usr/bin/abpm config set`, et renvoie le message d'erreur éventuel.
-* `extract_archive_icons(archive_path)` : Analyse les archives compressées (`tar` / `unzip`) pour extraire automatiquement les icônes applicatives (`.png` / `.svg`) dans `/tmp/blue-hub/cache/archive_icons/`.
+* `extract_archive_icons(archive_path)` : Lit l'archive avec `libarchive` et copie au plus 8 icônes (`.png` / `.svg`) dans un dossier privé de `~/.cache/blue-hub/archive_icons/`. Les noms donnés par l'archive ne servent jamais de chemin. Les anciens dossiers sont supprimés après 24 h.
 
 ---
 

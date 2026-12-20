@@ -10,19 +10,20 @@ Un commit par étape.
   - [ ] À tester sans réseau, avec abpm 2026.1.13 installé.
 - [x] **3. Installation et suppression :** tout passe par `run_abpm` (`src/core/process.cpp`), sans shell, lu jusqu'au bout, avec le code de sortie comme seul critère. Pareil pour les notifications, le changement d'icône et les permissions Flatpak.
   - [ ] À tester dans la fenêtre : installer et supprimer une application DNF, Flatpak, AppImage et archive (pour soi et pour tout le système), un RPM local, changer une icône, une permission Flatpak.
-- [ ] **4. Icônes d'archives :** plus de shell ni de dossier temporaire prévisible.
+- [x] **4. Icônes d'archives :** lues avec `libarchive` (`src/core/archive_icons.cpp`), sans aucune commande, dans un dossier privé de `~/.cache/blue-hub`.
+  - [ ] À tester dans la fenêtre avec une archive `.tar.gz` et une `.zip`.
 - [x] **5. Mises à jour automatiques :** lues avec `abpm config list --json`, modifiées avec `pkexec /usr/bin/abpm config set`, avec choix de la fréquence.
   - [ ] À tester dans la fenêtre : activer, changer la fréquence, désactiver, annuler le mot de passe.
 - [ ] **6. Dépôts :** s'arrêter si le mot de passe est annulé, retirer les appels directs à `dnf`.
 - [ ] **7. Version :** nouveau numéro, `Requires: abpm >= 2026.1.13`, documentation.
 
 ## 🔴 Sécurité
-- [ ] **Injection de commandes par un nom de fichier** [testé sur la commande `tar -tf`]
-  - **Où :** `src/core/abpm_service.cpp:869-907` (`extract_archive_icons`) (étape 4). Corrigé ailleurs le 20/12/2026.
+- [x] **Injection de commandes par un nom de fichier** [testé sur la commande `tar -tf`]
+  - **Où :** `src/core/abpm_service.cpp:869-907` (`extract_archive_icons`), installation, suppression, notifications. Corrigé partout le 20/12/2026.
   - **Problème :** les noms sont mis entre guillemets doubles puis passés à `popen`/`system`. Un fichier nommé `photo$(commande).tar.gz` exécute la commande, dès le choix « Installer l'application ». Les noms des fichiers *contenus* dans l'archive passent au même endroit.
   - **Correctif :** ne plus utiliser de shell. Passer un tableau d'arguments à `Gio::Subprocess` (ou `Glib::spawn_async_with_pipes`). En attendant, `Glib::shell_quote()` partout, comme déjà fait dans `main_window.cpp:361`.
-- [ ] **Dossier temporaire prévisible** : `/tmp/blue-hub/cache/archive_icons/<nom>` est partagé entre utilisateurs. Utiliser `g_get_user_cache_dir()` ou `mkdtemp`, et nettoyer ensuite.
-- [ ] Ajouter `--` avant les noms de fichiers (fait pour `abpm`, reste `tar` et `unzip`) : un nom commençant par `-` est lu comme une option.
+- [x] **Dossier temporaire prévisible** : `/tmp/blue-hub/cache/archive_icons/<nom>` est partagé entre utilisateurs. Utiliser `g_get_user_cache_dir()` ou `mkdtemp`, et nettoyer ensuite.
+- [x] Ajouter `--` avant les noms de fichiers : un nom commençant par `-` est lu comme une option.
 
 ## 🟠 Bugs [lu]
 - [x] **« Mettre à jour les applications » peut mettre à jour tout le système.** Dans `updates_page.cpp`, si la sélection mélange DNF et Flatpak, la commande devient `pkexec abpm update` sans liste de paquets. Lancer deux commandes ciblées.

@@ -63,6 +63,7 @@ Ou manuellement via `dnf` :
 * `gtkmm4.0-devel`
 * `libadwaita-devel`
 * `libcurl-devel`
+* `libarchive-devel`
 * `pkgconf-pkg-config`
 * `abpm` (>= 2026.1.10)
 

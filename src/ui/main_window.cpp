@@ -1,4 +1,5 @@
 #include "main_window.hpp"
+#include "core/process.hpp"
 #include "../core/abpm_service.hpp"
 #include <iostream>
 #include <filesystem>
@@ -358,17 +359,11 @@ void MainWindow::prompt_archive_action(const std::string& archive_path) {
                     std::string parent_dir = p.parent_path().string();
 
                     // 1. Tenter d'ouvrir Nautilus en sélectionnant directement l'archive
-                    std::string cmd = "nautilus --select " + Glib::shell_quote(abs_path) + " 2>/dev/null";
-                    int ret = std::system(cmd.c_str());
+                    if (core::run_process({"nautilus", "--select", abs_path}) == 0 || parent_dir.empty()) return;
 
-                    // 2. Si échec, ouvrir le dossier parent dans Nautilus
-                    if (ret != 0 && !parent_dir.empty()) {
-                        std::string fallback = "nautilus " + Glib::shell_quote(parent_dir) + " 2>/dev/null";
-                        int ret2 = std::system(fallback.c_str());
-                        if (ret2 != 0) {
-                            std::string xdg = "xdg-open " + Glib::shell_quote(parent_dir);
-                            (void)std::system(xdg.c_str());
-                        }
+                    // 2. Si échec, ouvrir le dossier parent
+                    if (core::run_process({"nautilus", parent_dir}) != 0) {
+                        core::run_process({"xdg-open", parent_dir});
                     }
                 }).detach();
             }

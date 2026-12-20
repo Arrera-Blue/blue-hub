@@ -143,7 +143,7 @@ std::vector<TrendingApp> FlathubService::get_trending_apps(int count) {
         return apps;
     }
 
-    std::string cache_dir = "/tmp/blue-hub/cache/icons";
+    std::string cache_dir = std::string(g_get_user_cache_dir()) + "/blue-hub/icons";
     try {
         std::filesystem::create_directories(cache_dir);
     } catch (...) {}

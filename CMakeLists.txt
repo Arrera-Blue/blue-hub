@@ -17,11 +17,13 @@ find_package(CURL REQUIRED)
 
 pkg_check_modules(GTKMM REQUIRED IMPORTED_TARGET gtkmm-4.0)
 pkg_check_modules(ADWAITA REQUIRED IMPORTED_TARGET libadwaita-1)
+pkg_check_modules(LIBARCHIVE REQUIRED IMPORTED_TARGET libarchive)
 
 add_executable(blue-hub
     src/main.cpp
     src/core/flathub_service.cpp
     src/core/abpm_service.cpp
+    src/core/archive_icons.cpp
     src/core/process.cpp
     src/ui/main_window.cpp
     src/ui/app_details_modal.cpp
@@ -39,6 +41,7 @@ target_include_directories(blue-hub PRIVATE
 target_link_libraries(blue-hub PRIVATE
     PkgConfig::GTKMM
     PkgConfig::ADWAITA
+    PkgConfig::LIBARCHIVE
     CURL::libcurl
 )
 
