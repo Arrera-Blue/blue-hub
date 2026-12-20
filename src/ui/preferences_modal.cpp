@@ -2,6 +2,7 @@
 #include <adwaita.h>
 #include <filesystem>
 #include <algorithm>
+#include <thread>
 
 namespace bluehub::ui {
 
@@ -10,6 +11,21 @@ namespace {
 // Même ordre que la liste affichée
 const std::vector<std::string> FREQUENCIES = {"daily", "weekly", "monthly"};
 const std::vector<Glib::ustring> FREQUENCY_LABELS = {"Tous les jours", "Toutes les semaines", "Tous les mois"};
+
+std::string trim(const std::string& text) {
+    const auto start = text.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) return "";
+    return text.substr(start, text.find_last_not_of(" \t\r\n") - start + 1);
+}
+
+// Chemin complet d'un fichier .repo local : pkexec change de dossier avant de lancer abpm
+std::string resolve_repo_file(const std::string& value) {
+    const std::string path = value.rfind("~/", 0) == 0 ? Glib::get_home_dir() + value.substr(1) : value;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) return value;
+    const auto full_path = std::filesystem::absolute(path, ec);
+    return ec ? value : full_path.string();
+}
 
 } // anonymous namespace
 
@@ -137,6 +153,12 @@ PreferencesModal::PreferencesModal(Gtk::Window& parent) {
     m_repos_header_row.append(m_btn_add_repo);
     m_repos_section.append(m_repos_header_row);
 
+    m_repos_error.add_css_class("pref-warning-banner");
+    m_repos_error.set_halign(Gtk::Align::FILL);
+    m_repos_error.set_wrap(true);
+    m_repos_error.set_visible(false);
+    m_repos_section.append(m_repos_error);
+
     m_repos_grid.set_column_spacing(12);
     m_repos_grid.set_row_spacing(12);
     m_repos_grid.set_column_homogeneous(true);
@@ -163,9 +185,6 @@ PreferencesModal::PreferencesModal(Gtk::Window& parent) {
 
     // Section 4 : Dépôts de test (placés tout en bas)
     m_testing_section.set_margin_top(16);
-
-    // Section 4 : Dépôts de test (placés tout en bas)
-    m_testing_section.set_margin_top(16);
     m_testing_title.add_css_class("pref-section-title");
     m_testing_title.set_halign(Gtk::Align::START);
 
@@ -188,8 +207,6 @@ PreferencesModal::PreferencesModal(Gtk::Window& parent) {
     m_root_box.append(m_scrolled_window);
 
     set_child(m_root_box);
-
-    m_dispatcher.connect(sigc::mem_fun(*this, &PreferencesModal::on_data_loaded));
 }
 
 void PreferencesModal::show_preferences() {
@@ -246,26 +263,40 @@ void PreferencesModal::show_auto_update(const core::AutoUpdateSettings& settings
 }
 
 void PreferencesModal::reload_data() {
-    if (m_load_thread.joinable()) {
-        m_load_thread.detach();
-    }
-    m_load_thread = std::thread([this]() {
-        auto list = core::AbpmService::get_repositories();
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_repos = std::move(list);
-        }
-        m_dispatcher.emit();
-    });
+    run_repo_task([]() { return std::string(); });
 }
 
-void PreferencesModal::on_data_loaded() {
-    std::vector<core::RepoInfo> list;
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        list = m_repos;
+void PreferencesModal::change_repo(const std::string& repo_id, bool enabled) {
+    run_repo_task([repo_id, enabled]() { return core::AbpmService::set_repo_enabled(repo_id, enabled); });
+}
+
+void PreferencesModal::run_repo_task(const std::function<std::string()>& task) {
+    ++m_repo_tasks;
+    for (auto* section : {&m_repos_section, &m_protected_section, &m_testing_section}) {
+        section->set_sensitive(false);
     }
 
+    std::weak_ptr<bool> alive = m_alive;
+    std::thread([this, alive, task]() {
+        std::string error = task();
+        // Relire dans tous les cas : les interrupteurs montrent toujours l'état réel du système
+        const auto repos = core::AbpmService::get_repositories();
+        if (error.empty() && repos.empty()) error = "La liste des dépôts n'a pas pu être lue avec abpm.";
+        Glib::signal_idle().connect_once([this, alive, repos, error]() {
+            if (alive.expired()) return;
+            if (!repos.empty()) m_repos = repos;
+            show_repos();
+            m_repos_error.set_text(error);
+            m_repos_error.set_visible(!error.empty());
+            if (--m_repo_tasks > 0) return;
+            for (auto* section : {&m_repos_section, &m_protected_section, &m_testing_section}) {
+                section->set_sensitive(true);
+            }
+        });
+    }).detach();
+}
+
+void PreferencesModal::show_repos() {
     // Vider les grilles
     while (auto child = m_protected_grid.get_first_child()) {
         m_protected_grid.remove(*child);
@@ -281,7 +312,7 @@ void PreferencesModal::on_data_loaded() {
     std::vector<core::RepoInfo> normal_repos;
     std::vector<core::RepoInfo> testing_repos;
 
-    for (const auto& repo : list) {
+    for (const auto& repo : m_repos) {
         if (repo.is_protected) {
             protected_repos.push_back(repo);
         } else if (repo.is_testing) {
@@ -392,54 +423,43 @@ Gtk::Box* PreferencesModal::create_repo_card(const core::RepoInfo& repo) {
     auto sw = Gtk::make_managed<Gtk::Switch>();
     sw->set_valign(Gtk::Align::CENTER);
 
-    if (repo.is_protected) {
-        sw->set_active(true);
+    sw->set_active(repo.enabled);
+
+    if (repo.is_protected && repo.enabled) {
         sw->set_sensitive(false);
         sw->set_tooltip_text("Ce dépôt système fait partie du socle d'Arrera Blue OS et ne peut pas être désactivé.");
     } else {
         sw->set_cursor("pointer");
-        sw->set_active(repo.enabled);
-        std::string repo_id = repo.id;
-        std::string repo_type = repo.type;
-        bool is_testing = repo.is_testing;
+        const std::string repo_id = repo.id;
+        const bool is_testing = repo.is_testing;
 
-        sw->property_active().signal_changed().connect([this, sw, repo_id, repo_type, is_testing]() {
-            if (m_is_updating_ui) return;
-            bool target_state = sw->get_active();
-
-            if (target_state && is_testing) {
-                // Avertissement de sécurité avant d'activer un dépôt de test
-                auto dialog = Gtk::AlertDialog::create("Activer le dépôt de test ?");
-                dialog->set_detail("Attention : Les dépôts de test contiennent des logiciels expérimentaux non stabilisés.\n"
-                                   "Leur activation peut introduire des régressions ou compromettre la stabilité du système.\n\n"
-                                   "Souhaitez-vous vraiment l'activer ?");
-                dialog->set_buttons({"Annuler", "Activer malgré les risques"});
-                dialog->set_cancel_button(0);
-                dialog->set_default_button(0);
-
-                dialog->choose(*this, [this, sw, repo_id, repo_type, dialog](const Glib::RefPtr<Gio::AsyncResult>& res) {
-                    try {
-                        int btn = dialog->choose_finish(res);
-                        if (btn == 1) { // Confirmé
-                            std::thread([this, repo_id, repo_type]() {
-                                core::AbpmService::set_repo_enabled(repo_id, repo_type, true);
-                            }).detach();
-                        } else { // Annulé
-                            m_is_updating_ui = true;
-                            sw->set_active(false);
-                            m_is_updating_ui = false;
-                        }
-                    } catch (...) {
-                        m_is_updating_ui = true;
-                        sw->set_active(false);
-                        m_is_updating_ui = false;
-                    }
-                });
-            } else {
-                std::thread([this, repo_id, repo_type, target_state]() {
-                    core::AbpmService::set_repo_enabled(repo_id, repo_type, target_state);
-                }).detach();
+        sw->property_active().signal_changed().connect([this, sw, repo_id, is_testing]() {
+            const bool enabled = sw->get_active();
+            if (!enabled || !is_testing) {
+                change_repo(repo_id, enabled);
+                return;
             }
+
+            // Avertissement de sécurité avant d'activer un dépôt de test
+            auto dialog = Gtk::AlertDialog::create("Activer le dépôt de test ?");
+            dialog->set_detail("Attention : Les dépôts de test contiennent des logiciels expérimentaux non stabilisés.\n"
+                               "Leur activation peut introduire des régressions ou compromettre la stabilité du système.\n\n"
+                               "Souhaitez-vous vraiment l'activer ?");
+            dialog->set_buttons({"Annuler", "Activer malgré les risques"});
+            dialog->set_cancel_button(0);
+            dialog->set_default_button(0);
+
+            dialog->choose(*this, [this, repo_id, dialog](const Glib::RefPtr<Gio::AsyncResult>& res) {
+                int button = 0;
+                try {
+                    button = dialog->choose_finish(res);
+                } catch (...) {}
+                if (button == 1) {
+                    change_repo(repo_id, true);
+                } else {
+                    show_repos(); // remet l'interrupteur dans son état réel
+                }
+            });
         });
     }
 
@@ -519,7 +539,6 @@ void PreferencesModal::on_add_repo_clicked() {
     inner->append(*switcher_box);
 
     auto is_copr = std::make_shared<bool>(true);
-    std::string fedora_ver = core::AbpmService::get_fedora_base_version();
 
     // 3. Description explicative (sans balise <br/> non supportée par Pango !)
     auto desc_label = Gtk::make_managed<Gtk::Label>();
@@ -533,11 +552,11 @@ void PreferencesModal::on_add_repo_clicked() {
     entry->add_css_class("header-search-entry");
     inner->append(*entry);
 
-    auto update_view = [btn_type_copr, btn_type_rpm, desc_label, entry, is_copr, fedora_ver]() {
+    auto update_view = [btn_type_copr, btn_type_rpm, desc_label, entry, is_copr]() {
         if (*is_copr) {
             btn_type_copr->add_css_class("active");
             btn_type_rpm->remove_css_class("active");
-            desc_label->set_markup("Entrez le projet Copr au format <b>propriétaire/projet</b> (ex: <i>sentriz/clipcat</i>).\nVersion Fedora ciblée : <b>Fedora " + fedora_ver + "</b> (Arrera Blue OS).");
+            desc_label->set_markup("Entrez le projet Copr au format <b>propriétaire/projet</b> (ex: <i>sentriz/clipcat</i>).\nLa version adaptée à votre système est choisie automatiquement.");
             entry->set_placeholder_text("propriétaire/projet (ex: arrera-software/blue-hub)");
         } else {
             btn_type_rpm->add_css_class("active");
@@ -582,20 +601,15 @@ void PreferencesModal::on_add_repo_clicked() {
     btn_confirm->set_cursor("pointer");
 
     auto on_confirm_action = [this, dialog, entry, is_copr]() {
-        std::string val = entry->get_text();
-        if (!val.empty()) {
-            bool copr_mode = *is_copr;
-            std::thread([this, val, copr_mode]() {
-                if (copr_mode) {
-                    core::AbpmService::add_copr_repo(val);
-                } else {
-                    core::AbpmService::add_rpm_repo(val);
-                }
-                Glib::signal_idle().connect_once([this]() {
-                    reload_data();
-                });
-            }).detach();
+        const std::string value = trim(entry->get_text());
+        if (value.empty()) return;
+        if (*is_copr && value.find('/') == std::string::npos) {
+            entry->add_css_class("error");
+            entry->set_tooltip_text("Format attendu : propriétaire/projet");
+            return;
         }
+        const std::string target = *is_copr ? value : resolve_repo_file(value);
+        run_repo_task([target]() { return core::AbpmService::add_repo(target); });
         dialog->close();
     };
 

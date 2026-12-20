@@ -95,12 +95,12 @@ public:
     static bool is_base_os_utility(const std::string& id, const std::string& package = "");
 
     // Gestion des dépôts et des préférences
-    static std::string get_fedora_base_version();
-    static std::string get_system_arch();
+    // Vide si abpm n'a pas pu lire les dépôts
     static std::vector<RepoInfo> get_repositories();
-    static bool set_repo_enabled(const std::string& repo_id, const std::string& type, bool enabled);
-    static bool add_rpm_repo(const std::string& repo_url_or_path);
-    static bool add_copr_repo(const std::string& copr_identifier);
+    // Demandent le mot de passe administrateur. Renvoient le message d'erreur à afficher, vide si tout va bien.
+    static std::string set_repo_enabled(const std::string& repo_id, bool enabled);
+    // target : projet Copr (propriétaire/projet), adresse ou fichier .repo
+    static std::string add_repo(const std::string& target);
     static AutoUpdateSettings get_auto_update_settings();
     // key : "auto-update" ou "auto-update-frequency". Demande le mot de passe administrateur.
     // Renvoie le message d'erreur à afficher, vide si le réglage est enregistré.

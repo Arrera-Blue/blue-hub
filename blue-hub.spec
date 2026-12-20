@@ -1,5 +1,5 @@
 Name:           blue-hub
-Version:        2026.2.6
+Version:        2026.2.7
 Release:        1%{?dist}
 Summary:        Gestionnaire d'applications et logithèque moderne pour Arrera Blue OS
 
@@ -17,7 +17,7 @@ BuildRequires:  libcurl-devel
 BuildRequires:  libarchive-devel
 BuildRequires:  desktop-file-utils
 
-Requires:       abpm >= 2026.1.10
+Requires:       abpm >= 2026.1.13
 Requires:       gtkmm4.0
 Requires:       libadwaita
 Requires:       libcurl
@@ -53,6 +53,15 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.arrerasoftw
 %{_datadir}/pixmaps/blue-hub.png
 
 %changelog
+* Sun Dec 20 2026 Baptiste Pauchet <baptiste.pauchet13@gmail.com> - 2026.2.7-1
+- Sécurité : abpm est lancé sans shell, un nom de fichier piégé ne peut plus exécuter de commande.
+- Sécurité : icônes des archives lues avec libarchive, dans un dossier privé.
+- Mises à jour : seuls les éléments choisis sont mis à jour, et les applications Flatpak de l'utilisateur ne sont plus oubliées.
+- Mises à jour : « Vérification incomplète » au lieu de « à jour » quand la recherche a échoué.
+- Mises à jour automatiques : réglage réel, avec choix de la fréquence.
+- Dépôts : gestion confiée entièrement à abpm, un seul mot de passe demandé, erreurs affichées.
+- Mise à jour de la dépendance requise : abpm >= 2026.1.13.
+
 * Sat Nov 21 2026 Baptiste Pauchet <baptiste.pauchet13@gmail.com> - 2026.2.6-1
 - Correction et optimisation du dialogue d'ajout de dépôts Copr et RPM.
 - Support complet du mode sombre dynamique (Libadwaita et style-dark.css).

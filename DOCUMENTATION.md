@@ -1,4 +1,4 @@
-# Documentation Technique - Blue Hub (v2026.2.6)
+# Documentation Technique - Blue Hub (v2026.2.7)
 
 Ce document détaille l'architecture logicielle, les flux de données, le modèle asynchrone et les contrats d'interfaçage entre **Blue Hub** et le moteur système **abpm** (*Arrera Blue Package Manager*).
 
@@ -25,7 +25,6 @@ graph TD
     ADM --> AbpmService
 
     AbpmService --> ABPM_CLI[abpm CLI Engine]
-    AbpmService --> DNF_CLI[dnf5 config-manager]
     AbpmService --> FLATPAK_CLI[flatpak CLI]
     AbpmService --> APPSTREAM[appstreamcli]
     FlathubService --> CURL[libcurl / Flathub API v2]
@@ -59,13 +58,9 @@ C'est le pont central entre l'interface et le système d'exploitation.
 * `get_discover_apps(page, per_page)` : Appelle `abpm discover --page N --per-page N --json`.
 * `get_installed_apps(force_refresh)` : Interroge `abpm list --json` avec mise en cache mémoire (`s_installed_cache`) et détection des paquets système dans `/opt/applications/` et `/var/lib/abpm/`.
 * `get_available_updates(force_refresh)` : Appelle `abpm check --json`.
-* `get_repositories()` :
-  1. Tente `abpm repo list --json`.
-  2. Repli natif : Analyse directe de `/etc/yum.repos.d/*.repo` et de `flatpak remotes -d`.
-  3. Filtrage architectural : Élimine les architectures incompatibles avec la machine hôte (`uname -m`).
-  4. Pruning technique : Masque les dépôts de débogage (`-debuginfo`) et sources (`-source`).
-* `set_repo_enabled(repo_id, type, enabled)` : Appelle `abpm repo enable/disable` avec repli `dnf config-manager`.
-* `add_rpm_repo(url_or_path)` : Appelle `abpm repo add` avec repli `dnf config-manager addrepo`.
+* `get_repositories()` : Lit `abpm repo list --json` (état et protection décidés par `abpm`) et masque les dépôts `-debuginfo` et `-source`. Liste vide si `abpm` a échoué.
+* `set_repo_enabled(repo_id, enabled)` : Lance `pkexec abpm repo enable/disable`. Renvoie le message d'erreur, vide en cas de succès.
+* `add_repo(target)` : Lance `pkexec abpm repo add` (projet Copr, adresse ou fichier `.repo`). `abpm` choisit la version de Fedora.
 * `get_auto_update_settings()` : Lit l'état réel et la fréquence avec `abpm config list --json`.
 * `set_auto_update_setting(key, value)` : Modifie `auto-update` ou `auto-update-frequency` avec `pkexec /usr/bin/abpm config set`, et renvoie le message d'erreur éventuel.
 * `extract_archive_icons(archive_path)` : Lit l'archive avec `libarchive` et copie au plus 8 icônes (`.png` / `.svg`) dans un dossier privé de `~/.cache/blue-hub/archive_icons/`. Les noms donnés par l'archive ne servent jamais de chemin. Les anciens dossiers sont supprimés après 24 h.
@@ -82,7 +77,8 @@ Pour les opérations longues (installation, désinstallation, mise à jour), Blu
 * `PROGRESS:ERROR:<MESSAGE_ERREUR>` : Déclenche l'affichage d'échec dans la bannière.
 * Codes de sortie standard :
   * `0` : Succès (envoi d'une notification bureau `Gio::Notification`).
-  * `126` ou `127` : Élévation `pkexec` annulée par l'utilisateur.
+  * `126` : Fenêtre du mot de passe fermée par l'utilisateur.
+  * `127` : Autorisation refusée, ou `abpm` introuvable.
 
 ---
 

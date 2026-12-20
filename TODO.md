@@ -14,8 +14,11 @@ Un commit par étape.
   - [ ] À tester dans la fenêtre avec une archive `.tar.gz` et une `.zip`.
 - [x] **5. Mises à jour automatiques :** lues avec `abpm config list --json`, modifiées avec `pkexec /usr/bin/abpm config set`, avec choix de la fréquence.
   - [ ] À tester dans la fenêtre : activer, changer la fréquence, désactiver, annuler le mot de passe.
-- [ ] **6. Dépôts :** s'arrêter si le mot de passe est annulé, retirer les appels directs à `dnf`.
-- [ ] **7. Version :** nouveau numéro, `Requires: abpm >= 2026.1.13`, documentation.
+- [x] **6. Dépôts :** tout passe par `abpm repo` (une seule demande de mot de passe, plus aucun appel direct à `dnf`). `abpm` seul décide des dépôts protégés et de la version de Fedora. Erreurs affichées, liste relue après chaque action.
+  - [ ] À tester dans la fenêtre : activer et désactiver un dépôt, annuler le mot de passe, dépôt de test refusé puis accepté, ajouter un Copr et un fichier `.repo`.
+- [x] **7. Version :** 2026.2.7, `Requires: abpm >= 2026.1.13`, changelog et documentation.
+  - [ ] Publier d'abord abpm 2026.1.13 sur Copr : sans lui, ce paquet ne s'installe pas.
+  - [ ] Compiler, vérifier « À propos », puis construire le RPM avec `./build_rpm.sh`.
 
 ## 🔴 Sécurité
 - [x] **Injection de commandes par un nom de fichier** [testé sur la commande `tar -tf`]
@@ -32,14 +35,14 @@ Un commit par étape.
 - [x] **Lecture interrompue pendant une transaction** : au premier `PROGRESS:ERROR`, la boucle fait `break` puis `pclose`. abpm émet aussi cette ligne pour un simple script RPM en échec : il peut alors recevoir SIGPIPE en pleine transaction. Continuer à lire jusqu'à la fin.
 - [x] `popen` reçoit un succès dès 100 %, même si le code de sortie est non nul (`term_code == 0 || has_finished`). Se fier au code de sortie.
 - [ ] **Threads détachés qui capturent `this`** (`installed_page`, `updates_page`, `preferences_modal`, `app_details_modal`, `main_window`) : plantage possible si la fenêtre est fermée pendant l'opération. Utiliser `std::jthread` avec arrêt, ou un jeton `weak_ptr`.
-- [ ] Interrupteur de dépôt : si `pkexec` est annulé, l'interrupteur reste dans le mauvais état. Utiliser le résultat de `set_repo_enabled`.
-- [ ] `add_copr_repo` essaie jusqu'à 5 commandes `pkexec` : annuler le mot de passe le redemande plusieurs fois. S'arrêter aux codes 126 et 127. `repo add-copr` n'existe pas dans abpm.
-- [ ] Les dépôts contenant « fedora » sont impossibles à modifier, y compris `fedora-cisco-openh264` ou un Copr dont le fichier contient ce mot. Utiliser une liste exacte.
+- [x] Interrupteur de dépôt : si `pkexec` est annulé, l'interrupteur reste dans le mauvais état. Utiliser le résultat de `set_repo_enabled`.
+- [x] `add_copr_repo` essaie jusqu'à 5 commandes `pkexec` : annuler le mot de passe le redemande plusieurs fois. S'arrêter aux codes 126 et 127. `repo add-copr` n'existe pas dans abpm.
+- [x] Les dépôts contenant « fedora » sont impossibles à modifier, y compris `fedora-cisco-openh264` ou un Copr dont le fichier contient ce mot. Utiliser une liste exacte.
 - [ ] Chemins d'icônes Flatpak figés sur `x86_64` (`src/main.cpp`) : icônes absentes sur ARM.
 
 ## 🟡 Qualité
 - [ ] Ajouter un fichier `LICENSE` (GPL-3.0 annoncée dans le spec, texte absent) et `%license`.
-- [ ] Supprimer la copie de `get_fedora_base_version()` : laisser abpm gérer les Copr.
+- [x] Supprimer la copie de `get_fedora_base_version()` : laisser abpm gérer les Copr.
 - [ ] Utiliser `AdwApplicationWindow` et les widgets libadwaita plutôt que 25 Ko de CSS et un mode sombre géré à la main.
 - [ ] Chemins relatifs `data/...` lus avant `/usr/share` : à réserver au mode développement.
 - [ ] Mettre les textes dans gettext (tout est en français en dur).

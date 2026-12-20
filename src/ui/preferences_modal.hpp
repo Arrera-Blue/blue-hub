@@ -5,8 +5,6 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include <mutex>
-#include <thread>
 #include "core/abpm_service.hpp"
 
 namespace bluehub::ui {
@@ -17,8 +15,11 @@ public:
     void show_preferences();
 
 private:
+    // Dépôts : la tâche tourne en arrière-plan, puis la liste est toujours relue
     void reload_data();
-    void on_data_loaded();
+    void run_repo_task(const std::function<std::string()>& task);
+    void change_repo(const std::string& repo_id, bool enabled);
+    void show_repos();
     void on_add_repo_clicked();
 
     // Réglages des mises à jour automatiques, lus et modifiés en arrière-plan
@@ -60,6 +61,7 @@ private:
     Gtk::Box m_repos_header_row{Gtk::Orientation::HORIZONTAL, 12};
     Gtk::Label m_repos_title{"Dépôts logiciels tiers"};
     Gtk::Button m_btn_add_repo{"Ajouter un dépôt"};
+    Gtk::Label m_repos_error;
     Gtk::Grid m_repos_grid;
 
     // Section 4 : Dépôts de test (placés tout en bas)
@@ -69,9 +71,7 @@ private:
     Gtk::Grid m_testing_grid;
 
     std::vector<core::RepoInfo> m_repos;
-    std::mutex m_mutex;
-    Glib::Dispatcher m_dispatcher;
-    std::thread m_load_thread;
+    int m_repo_tasks{0}; // tâches en cours sur les dépôts
     bool m_is_updating_ui{false};
     // Détruit avec la fenêtre : une tâche qui se termine après ne touche plus à rien
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

@@ -36,10 +36,10 @@
 
 ### ⚙️ 4. Préférences et Dépôts logiciels
 * **Mises à jour automatiques** : Activées par défaut, avec choix de la fréquence (jour, semaine, mois), réglées via `abpm config set` (mot de passe administrateur demandé).
-* **Dépôts logiciels tiers** : Activation, désactivation et ajout de dépôts RPM (URL ou fichier `.repo`) via un bouton dédié.
-* **Dépôts système protégés** : Fedora, COPR Arrera Blue et Flatpak sont identifiés avec un badge **PROTÉGÉ** et sécurisés contre toute désactivation accidentelle.
+* **Dépôts logiciels tiers** : Activation, désactivation et ajout de dépôts Fedora Copr ou RPM (URL ou fichier `.repo`) via un bouton dédié.
+* **Dépôts système protégés** : Les dépôts indispensables (Fedora, COPR Arrera Blue, Flathub), désignés par `abpm`, sont identifiés avec un badge **PROTÉGÉ** et sécurisés contre toute désactivation accidentelle.
 * **Dépôts de test & expérimentaux** : Relégués en bas d'interface avec bannière d'alerte et dialogue de confirmation sécurisé lors de l'activation.
-* **Filtrage architectural** : Masquage automatique des architectures incompatibles avec le PC et exclusion des paquets de développement (`-debuginfo`, `-source`).
+* **Filtrage** : Les dépôts de débogage et de code source (`-debuginfo`, `-source`) sont masqués.
 
 ### 📥 5. Installation locale manuelle
 * **Paquets RPM** : Installation directe avec prise en compte des dépendances.
@@ -65,7 +65,7 @@ Ou manuellement via `dnf` :
 * `libcurl-devel`
 * `libarchive-devel`
 * `pkgconf-pkg-config`
-* `abpm` (>= 2026.1.10)
+* `abpm` (>= 2026.1.13)
 
 ---
 
@@ -107,6 +107,8 @@ blue-hub/
     ├── main.cpp                # Point d'entrée, initialisation GTK/Adwaita
     ├── core/
     │   ├── abpm_service.hpp/cpp    # Couche de service et intégration CLI abpm
+    │   ├── archive_icons.cpp       # Lecture des icônes d'archives (libarchive)
+    │   ├── process.hpp/cpp         # Lancement d'abpm sans shell
     │   └── flathub_service.hpp/cpp # API Flathub (REST, cache d'icônes)
     └── ui/
         ├── main_window.hpp/cpp             # Fenêtre principale et HeaderBar
